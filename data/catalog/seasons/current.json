@@ -4,7 +4,7 @@
   "starts_at": "2026-11-30T00:00:00.000Z",
   "ends_at": "2026-12-07T00:00:00.000Z",
   "open": true,
-  "published_at": "2026-11-30T04:32:36.308Z",
+  "published_at": "2026-11-30T04:45:12.004Z",
   "contributors": {
     "grams": 3,
     "classes": [
@@ -13,15 +13,62 @@
     ]
   },
   "counts": {
-    "artifacts": 4,
-    "publishers": 3,
+    "artifacts": 6,
+    "publishers": 4,
     "by_cohort": {
-      "1": 1,
+      "0": 1,
+      "1": 2,
       "2": 2,
       "3": 1
     }
   },
   "artifacts": [
+    {
+      "ref": "hf.co/openbmb/MiniCPM-V-4.6-gguf:F16",
+      "family": "minicpm-v-4-6",
+      "member": "base",
+      "engine": "ollama",
+      "quant": "F16",
+      "publisher": "openbmb",
+      "attribution": "vendor",
+      "base": "openbmb/MiniCPM-V-4.6",
+      "derivative": false,
+      "cohort": 1,
+      "rung": 4,
+      "disk_mib": 1446,
+      "by_class": {
+        "linux/amd64/none/32g": {
+          "grams": 1,
+          "held_probes": 1,
+          "tokens_per_sec_best": 4.22,
+          "effective_ctx_best": 4096,
+          "effective_ctx_stop": "too-slow-here",
+          "effective_ctx_ladder": "4096",
+          "ctx_trained": 262144,
+          "ctx_affordable": null,
+          "caps": {
+            "output.schema": 1,
+            "reason.channel": 1,
+            "structured_output": 1,
+            "thinking": 1,
+            "tools": 1,
+            "tools.call": 1,
+            "vision": 1,
+            "vision.count": 1,
+            "vision.multi_image": 1,
+            "vision.read": 1,
+            "vision.spatial": 1
+          },
+          "engine_backends": [
+            "host"
+          ],
+          "joules_per_token_best": 6.62,
+          "energy_tier": "modelled",
+          "first_at": "2026-11-30T03:32:27.206Z",
+          "last_at": "2026-11-30T03:32:27.206Z"
+        }
+      }
+    },
     {
       "ref": "hf.co/second-state/MiniCPM-V-4-GGUF:Q3_K_S",
       "family": "minicpm-v-4",
@@ -64,6 +111,42 @@
           "energy_tier": "modelled",
           "first_at": "2026-11-30T01:28:19.330Z",
           "last_at": "2026-11-30T01:28:19.330Z"
+        }
+      }
+    },
+    {
+      "ref": "hf.co/second-state/embeddinggemma-300m-GGUF:Q4_K_M",
+      "family": "embeddinggemma",
+      "member": "300m",
+      "engine": "ollama",
+      "quant": "Q4_K_M",
+      "publisher": "second-state",
+      "attribution": "quantizer",
+      "base": "google/embeddinggemma-300m",
+      "derivative": false,
+      "cohort": 0,
+      "rung": 0,
+      "disk_mib": 225,
+      "by_class": {
+        "windows/amd64/intel/16g": {
+          "grams": 1,
+          "held_probes": 1,
+          "tokens_per_sec_best": null,
+          "effective_ctx_best": null,
+          "effective_ctx_stop": null,
+          "effective_ctx_ladder": null,
+          "ctx_trained": null,
+          "ctx_affordable": null,
+          "caps": {
+            "embed.vector": 1
+          },
+          "engine_backends": [
+            "pod"
+          ],
+          "joules_per_token_best": null,
+          "energy_tier": null,
+          "first_at": "2026-11-30T04:29:32.177Z",
+          "last_at": "2026-11-30T04:29:32.177Z"
         }
       }
     },
@@ -143,7 +226,31 @@
           "joules_per_token_best": null,
           "energy_tier": null,
           "first_at": "2026-11-30T00:45:20.937Z",
-          "last_at": "2026-11-30T03:08:48.273Z"
+          "last_at": "2026-11-30T03:32:11.955Z"
+        },
+        "windows/amd64/intel/16g": {
+          "grams": 1,
+          "held_probes": 1,
+          "tokens_per_sec_best": null,
+          "effective_ctx_best": null,
+          "effective_ctx_stop": null,
+          "effective_ctx_ladder": null,
+          "ctx_trained": null,
+          "ctx_affordable": null,
+          "caps": {
+            "audio": 1,
+            "audio.in": 1,
+            "lang.en": 1,
+            "lang.hi": 1,
+            "lang.ta": 1,
+            "lang.ur": 1,
+            "lid.en": 1
+          },
+          "engine_backends": [],
+          "joules_per_token_best": null,
+          "energy_tier": null,
+          "first_at": "2026-11-30T04:23:23.055Z",
+          "last_at": "2026-11-30T04:23:23.055Z"
         }
       }
     },
@@ -187,14 +294,22 @@
   "publishers": [
     {
       "publisher": "openai",
-      "held": 2,
-      "grams": 1,
+      "held": 3,
+      "grams": 2,
       "engines": {
-        "speech-hf": 2
+        "speech-hf": 3
       }
     },
     {
       "publisher": "second-state",
+      "held": 2,
+      "grams": 2,
+      "engines": {
+        "ollama": 2
+      }
+    },
+    {
+      "publisher": "openbmb",
       "held": 1,
       "grams": 1,
       "engines": {
@@ -1240,6 +1355,9 @@
       "linux/amd64/none/32g": 1
     },
     "hf.co/North-ML1/Forge-1-Mini-GGUF:Q3_K_M": {
+      "linux/amd64/none/32g": 1
+    },
+    "hf.co/openbmb/MiniCPM-V-4.6-gguf:F16": {
       "linux/amd64/none/32g": 1
     },
     "hf.co/openbmb/MiniCPM4.1-8B-GGUF:Q4_K_M": {
@@ -7500,6 +7618,21 @@
         "code.reason": 1
       }
     },
+    "hf.co/openbmb/MiniCPM-V-4.6-gguf:F16": {
+      "linux/amd64/none/32g": {
+        "output.schema": 1,
+        "reason.channel": 1,
+        "structured_output": 1,
+        "thinking": 1,
+        "tools": 1,
+        "tools.call": 1,
+        "vision": 1,
+        "vision.count": 1,
+        "vision.multi_image": 1,
+        "vision.read": 1,
+        "vision.spatial": 1
+      }
+    },
     "hf.co/openbmb/MiniCPM4.1-8B-GGUF:Q4_K_M": {
       "linux/amd64/nvidia/64g": {
         "code.reason": 1,
@@ -9853,11 +9986,11 @@
       "class": "windows/amd64/intel/16g",
       "state": "online",
       "away_since": null,
-      "last_seen": "2026-11-30T04:26:41.041085726Z",
+      "last_seen": "2026-11-30T04:41:41.484507967Z",
       "last_absence": "restart",
       "last_absence_detail": "a new session started while the last one was still alive — a supervisor bounce, not a power failure",
       "power_source": "ac",
-      "awake_seconds": 24589,
+      "awake_seconds": 44,
       "slept_seconds": null,
       "likely": null,
       "engines": [],
@@ -9933,11 +10066,11 @@
       "class": "linux/amd64/none/32g",
       "state": "online",
       "away_since": null,
-      "last_seen": "2026-11-30T04:30:29.943372505Z",
+      "last_seen": "2026-11-30T04:44:03.940615819Z",
       "last_absence": "unclean_stop",
       "last_absence_detail": "the previous session ended without being asked to — power loss, a hard reset or a crash; anything it was mid-write on may be torn",
       "power_source": "unknown",
-      "awake_seconds": 25922,
+      "awake_seconds": 26736,
       "slept_seconds": null,
       "likely": null,
       "engines": [
@@ -10017,11 +10150,11 @@
       "class": "linux/amd64/none/32g",
       "state": "online",
       "away_since": null,
-      "last_seen": "2026-11-30T04:30:20.872286809Z",
+      "last_seen": "2026-11-30T04:43:49.59418563Z",
       "last_absence": "unclean_stop",
       "last_absence_detail": "the previous session ended without being asked to — power loss, a hard reset or a crash; anything it was mid-write on may be torn",
       "power_source": "unknown",
-      "awake_seconds": 25872,
+      "awake_seconds": 26680,
       "slept_seconds": null,
       "likely": null,
       "engines": [
@@ -10263,18 +10396,18 @@
       "class": "linux/amd64/none/4g",
       "state": "online",
       "away_since": null,
-      "last_seen": "2026-11-30T04:30:09.278901199Z",
+      "last_seen": "2026-11-30T04:43:56.847368451Z",
       "last_absence": "restart",
       "last_absence_detail": "a new session started while the last one was still alive — a supervisor bounce, not a power failure",
       "power_source": "unknown",
-      "awake_seconds": 863,
+      "awake_seconds": 1709,
       "slept_seconds": null,
       "likely": null,
       "engines": [],
-      "artifacts": 3724,
+      "artifacts": 3725,
       "measured": 0,
       "failed": 0,
-      "queued": 1529,
+      "queued": 1530,
       "unreachable": 94,
       "unreachable_by_engine": {
         "audiogen": 2,
@@ -10460,18 +10593,18 @@
       "class": "linux/amd64/none/4g",
       "state": "online",
       "away_since": null,
-      "last_seen": "2026-11-30T04:30:09.19535648Z",
+      "last_seen": "2026-11-30T04:44:02.43458469Z",
       "last_absence": "restart",
       "last_absence_detail": "a new session started while the last one was still alive — a supervisor bounce, not a power failure",
       "power_source": "unknown",
-      "awake_seconds": 939,
+      "awake_seconds": 1760,
       "slept_seconds": null,
       "likely": null,
       "engines": [],
-      "artifacts": 3716,
+      "artifacts": 3717,
       "measured": 0,
       "failed": 0,
-      "queued": 1526,
+      "queued": 1529,
       "unreachable": 94,
       "unreachable_by_engine": {
         "audiogen": 2,
@@ -10499,15 +10632,15 @@
       "class": "linux/amd64/none/4g",
       "state": "online",
       "away_since": null,
-      "last_seen": "2026-11-30T04:30:21.593891947Z",
+      "last_seen": "2026-11-30T04:43:51.155587803Z",
       "last_absence": "restart",
       "last_absence_detail": "a new session started while the last one was still alive — a supervisor bounce, not a power failure",
       "power_source": "unknown",
-      "awake_seconds": 867,
+      "awake_seconds": 1687,
       "slept_seconds": null,
       "likely": null,
       "engines": [],
-      "artifacts": 3718,
+      "artifacts": 3719,
       "measured": 0,
       "failed": 0,
       "queued": 1527,
@@ -10538,11 +10671,11 @@
       "class": "darwin/amd64/apple/8g",
       "state": "online",
       "away_since": null,
-      "last_seen": "2026-11-30T04:30:25.998715422Z",
+      "last_seen": "2026-11-30T04:43:53.469345518Z",
       "last_absence": "restart",
       "last_absence_detail": "a new session started while the last one was still alive — a supervisor bounce, not a power failure",
       "power_source": "ac",
-      "awake_seconds": 777,
+      "awake_seconds": 1598,
       "slept_seconds": null,
       "likely": null,
       "engines": [],
@@ -10614,41 +10747,47 @@
   "grams_note": "one row per gram: what it is, what its hardware can never reach, how far it has got, and its OWN priced estimate for the rest. There is no single fleet ETA, because a gram only proves what it can obtain.",
   "modalities": [
     {
-      "engine": "speech-hf",
+      "engine": "ollama",
       "proved_artifacts": 3,
       "measured": 3,
-      "unreachable": 788,
+      "unreachable": 0,
       "capabilities": {
-        "audio": 3,
-        "audio.in": 3,
-        "lang.en": 2,
-        "lang.ne": 1,
-        "lang.ur": 2,
-        "lid.en": 2,
-        "lang.hi": 2,
-        "lang.mr": 1,
-        "lid.bn": 1
+        "output.schema": 2,
+        "reason.channel": 1,
+        "structured_output": 2,
+        "thinking": 1,
+        "tools": 1,
+        "tools.call": 1,
+        "vision": 2,
+        "vision.count": 2,
+        "vision.multi_image": 2,
+        "vision.read": 2,
+        "vision.spatial": 2,
+        "code.reason": 1,
+        "code.write": 1,
+        "instruct.follow": 1,
+        "embed.vector": 1
       },
       "classes": 2
     },
     {
-      "engine": "ollama",
-      "proved_artifacts": 1,
-      "measured": 1,
-      "unreachable": 0,
+      "engine": "speech-hf",
+      "proved_artifacts": 3,
+      "measured": 4,
+      "unreachable": 788,
       "capabilities": {
-        "code.reason": 1,
-        "code.write": 1,
-        "instruct.follow": 1,
-        "output.schema": 1,
-        "structured_output": 1,
-        "vision": 1,
-        "vision.count": 1,
-        "vision.multi_image": 1,
-        "vision.read": 1,
-        "vision.spatial": 1
+        "audio": 4,
+        "audio.in": 4,
+        "lang.en": 3,
+        "lang.ne": 1,
+        "lang.ur": 3,
+        "lid.en": 3,
+        "lang.hi": 3,
+        "lang.mr": 1,
+        "lid.bn": 1,
+        "lang.ta": 1
       },
-      "classes": 1
+      "classes": 2
     },
     {
       "engine": "audiogen",
@@ -11166,7 +11305,7 @@
       "windows/amd64/intel/16g": {
         "cause": "unloadable",
         "grams": 1,
-        "version": "015616dda1b770230ad92fcc54fcb0135043b4a3",
+        "version": "9990021a5d648ef3a142aa1e5bb3ed4c509eef24",
         "first_at": "2026-11-22T19:04:24.5291084Z",
         "last_at": "2026-11-22T19:04:24.5291084Z"
       },
@@ -11302,7 +11441,7 @@
       "windows/amd64/intel/16g": {
         "cause": "unloadable",
         "grams": 1,
-        "version": "015616dda1b770230ad92fcc54fcb0135043b4a3",
+        "version": "9990021a5d648ef3a142aa1e5bb3ed4c509eef24",
         "first_at": "2026-10-28T20:42:25.1932071Z",
         "last_at": "2026-10-28T20:42:25.1932071Z"
       },
@@ -11334,7 +11473,7 @@
       "windows/amd64/intel/16g": {
         "cause": "unavailable",
         "grams": 1,
-        "version": "015616dda1b770230ad92fcc54fcb0135043b4a3",
+        "version": "9990021a5d648ef3a142aa1e5bb3ed4c509eef24",
         "first_at": "2026-09-19T08:38:29.7331866Z",
         "last_at": "2026-09-19T08:38:29.7331866Z"
       },
@@ -11357,7 +11496,7 @@
       "windows/amd64/intel/16g": {
         "cause": "unloadable",
         "grams": 1,
-        "version": "015616dda1b770230ad92fcc54fcb0135043b4a3",
+        "version": "9990021a5d648ef3a142aa1e5bb3ed4c509eef24",
         "first_at": "2026-10-25T00:49:09.300423Z",
         "last_at": "2026-10-25T00:49:09.300423Z"
       },
@@ -11394,7 +11533,7 @@
       "windows/amd64/intel/16g": {
         "cause": "unloadable",
         "grams": 1,
-        "version": "015616dda1b770230ad92fcc54fcb0135043b4a3",
+        "version": "9990021a5d648ef3a142aa1e5bb3ed4c509eef24",
         "first_at": "2026-10-27T11:41:19.7702002Z",
         "last_at": "2026-10-27T11:41:19.7702002Z"
       },
@@ -11417,7 +11556,7 @@
       "windows/amd64/intel/16g": {
         "cause": "unavailable",
         "grams": 1,
-        "version": "015616dda1b770230ad92fcc54fcb0135043b4a3",
+        "version": "9990021a5d648ef3a142aa1e5bb3ed4c509eef24",
         "first_at": "2026-10-27T13:59:45.1575001Z",
         "last_at": "2026-10-27T13:59:45.1575001Z"
       }
@@ -11814,7 +11953,7 @@
           "bandwidth_grams": 2,
           "probe_ms_median": 0,
           "samples": 0,
-          "at": "2026-11-30T04:32:36.308Z"
+          "at": "2026-11-30T04:45:12.004Z"
         },
         "vision-task": {
           "probe_ms_median": 352437,
@@ -11824,7 +11963,7 @@
         "speech-hf": {
           "probe_ms_median": 3717454,
           "samples": 1,
-          "at": "2026-11-30T04:32:36.308Z"
+          "at": "2026-11-30T04:45:12.004Z"
         },
         "diffusers": {
           "probe_ms_median": 82449,
@@ -11845,7 +11984,7 @@
       "download_mib_per_sec_median": 12.3,
       "download_samples": 2,
       "carried_from": null,
-      "at": "2026-11-30T04:32:36.308Z",
+      "at": "2026-11-30T04:45:12.004Z",
       "token_prices": {
         "threads": 7,
         "vcpu_second_uusd": 10,
@@ -11862,7 +12001,7 @@
           "bandwidth_grams": 1,
           "probe_ms_median": 0,
           "samples": 0,
-          "at": "2026-11-30T04:32:36.308Z"
+          "at": "2026-11-30T04:45:12.004Z"
         },
         "ollama-host": {
           "probe_ms_median": 2804105,
@@ -11883,7 +12022,7 @@
       "download_mib_per_sec_median": 6.6,
       "download_samples": 1,
       "carried_from": null,
-      "at": "2026-11-30T04:32:36.308Z",
+      "at": "2026-11-30T04:45:12.004Z",
       "token_prices": {
         "threads": 15,
         "gpu_backed": true,
@@ -11900,7 +12039,7 @@
       "download_mib_per_sec_median": 4.4,
       "download_samples": 1,
       "carried_from": null,
-      "at": "2026-11-30T04:32:36.308Z",
+      "at": "2026-11-30T04:45:12.004Z",
       "token_prices": {
         "threads": 3,
         "vcpu_second_uusd": 10,
@@ -11973,7 +12112,7 @@
       },
       "download_mib_per_sec_median": 15,
       "download_samples": 1,
-      "at": "2026-11-30T04:32:36.308Z",
+      "at": "2026-11-30T04:45:12.004Z",
       "carried_from": null,
       "token_prices": {
         "threads": 9,
@@ -11988,7 +12127,7 @@
       "engines": {},
       "download_mib_per_sec_median": 7.3,
       "download_samples": 1,
-      "at": "2026-11-30T04:32:36.308Z",
+      "at": "2026-11-30T04:45:12.004Z",
       "carried_from": null,
       "token_prices": {
         "threads": 7,
@@ -12059,7 +12198,7 @@
           "bandwidth_grams": 3,
           "probe_ms_median": 0,
           "samples": 0,
-          "at": "2026-11-30T04:32:36.308Z"
+          "at": "2026-11-30T04:45:12.004Z"
         },
         "vllm": {
           "probe_ms_median": 0,
@@ -12074,7 +12213,7 @@
       },
       "download_mib_per_sec_median": 83.9,
       "download_samples": 1,
-      "at": "2026-11-30T04:32:36.308Z",
+      "at": "2026-11-30T04:45:12.004Z",
       "carried_from": null,
       "token_prices": {
         "threads": 3,
@@ -12102,12 +12241,12 @@
           "bandwidth_grams": 2,
           "probe_ms_median": 0,
           "samples": 0,
-          "at": "2026-11-30T04:32:36.308Z"
+          "at": "2026-11-30T04:45:12.004Z"
         }
       },
       "download_mib_per_sec_median": 54.3,
       "download_samples": 3,
-      "at": "2026-11-30T04:32:36.308Z",
+      "at": "2026-11-30T04:45:12.004Z",
       "carried_from": null,
       "token_prices": {
         "threads": 3,
@@ -12128,7 +12267,7 @@
         "tariff_basis": "bootstrap",
         "grams": 3
       },
-      "at": "2026-11-30T04:32:36.308Z",
+      "at": "2026-11-30T04:45:12.004Z",
       "carried_from": null
     },
     "linux/amd64/nvidia/256g": {
@@ -12138,7 +12277,7 @@
           "bandwidth_grams": 1,
           "probe_ms_median": 0,
           "samples": 0,
-          "at": "2026-11-30T04:32:36.308Z"
+          "at": "2026-11-30T04:45:12.004Z"
         }
       },
       "token_prices": {
@@ -12149,7 +12288,7 @@
         "tariff_basis": "bootstrap",
         "grams": 1
       },
-      "at": "2026-11-30T04:32:36.308Z",
+      "at": "2026-11-30T04:45:12.004Z",
       "carried_from": null
     },
     "linux/amd64/nvidia/64g": {
@@ -12159,14 +12298,14 @@
           "bandwidth_grams": 1,
           "probe_ms_median": 0,
           "samples": 0,
-          "at": "2026-11-30T04:32:36.308Z"
+          "at": "2026-11-30T04:45:12.004Z"
         },
         "vllm": {
           "eff_bytes_per_sec": 528851753160,
           "bandwidth_grams": 1,
           "probe_ms_median": 0,
           "samples": 0,
-          "at": "2026-11-30T04:32:36.308Z"
+          "at": "2026-11-30T04:45:12.004Z"
         },
         "speech-pod": {
           "probe_ms_median": 1648,
@@ -12187,7 +12326,7 @@
         "tariff_basis": "bootstrap",
         "grams": 2
       },
-      "at": "2026-11-30T04:32:36.308Z",
+      "at": "2026-11-30T04:45:12.004Z",
       "carried_from": null,
       "download_mib_per_sec_median": 116.8,
       "download_samples": 1
@@ -12202,7 +12341,7 @@
         "tariff_basis": "bootstrap",
         "grams": 3
       },
-      "at": "2026-11-30T04:32:36.308Z",
+      "at": "2026-11-30T04:45:12.004Z",
       "carried_from": null
     },
     "windows/amd64/amd/16g": {
@@ -12214,7 +12353,7 @@
           "bandwidth_grams": 1,
           "ms_per_active_gib": 206677,
           "probe_rate_grams": 1,
-          "at": "2026-11-30T04:32:36.308Z"
+          "at": "2026-11-30T04:45:12.004Z"
         }
       },
       "token_prices": {
@@ -12225,7 +12364,7 @@
         "tariff_basis": "bootstrap",
         "grams": 1
       },
-      "at": "2026-11-30T04:32:36.308Z",
+      "at": "2026-11-30T04:45:12.004Z",
       "carried_from": null,
       "download_mib_per_sec_median": 5.7,
       "download_samples": 1
@@ -12239,7 +12378,7 @@
           "bandwidth_grams": 1,
           "ms_per_active_gib": 62907,
           "probe_rate_grams": 1,
-          "at": "2026-11-30T04:32:36.308Z"
+          "at": "2026-11-30T04:45:12.004Z"
         }
       },
       "token_prices": {
@@ -12250,7 +12389,7 @@
         "tariff_basis": "bootstrap",
         "grams": 1
       },
-      "at": "2026-11-30T04:32:36.308Z",
+      "at": "2026-11-30T04:45:12.004Z",
       "carried_from": null,
       "download_mib_per_sec_median": 76.2,
       "download_samples": 1
@@ -12321,7 +12460,7 @@
       "linux/amd64/none/32g": 43092,
       "unknown": 21834,
       "windows/amd64/amd/8g": 5782,
-      "darwin/amd64/apple/8g": 51536,
+      "darwin/amd64/apple/8g": 51618,
       "darwin/arm64/none/8g": 5420,
       "darwin/amd64/none/8g": 2395
     },
@@ -12341,7 +12480,7 @@
       "linux/amd64/nvidia/64g": 14370
     },
     "claude-haiku-4-5": {
-      "unknown": 511039
+      "unknown": 512705
     },
     "gemma4:e2b": {
       "windows/amd64/nvidia/16g": 1117,
@@ -12373,7 +12512,7 @@
       "linux/amd64/none/32g": 28597
     },
     "claude-opus-5": {
-      "unknown": 61205
+      "unknown": 61867
     },
     "claude-sonnet-5": {
       "unknown": 117822
@@ -12960,6 +13099,9 @@
     },
     "hf.co/North-ML1/Forge-1-Mini-GGUF:Q3_K_M": {
       "linux/amd64/none/32g": 3757
+    },
+    "hf.co/openbmb/MiniCPM-V-4.6-gguf:F16": {
+      "linux/amd64/none/32g": 2524
     },
     "hf.co/openbmb/MiniCPM4.1-8B-GGUF:Q4_K_M": {
       "linux/amd64/nvidia/64g": 19245
