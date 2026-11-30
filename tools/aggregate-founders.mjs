@@ -912,6 +912,33 @@ export function pickBetterMeasurement(prev, cur) {
   return prev;
 }
 
+/**
+ * A model's headline media measurements: the best signed one per capability,
+ * across this run, the last published file, and every node it still lists.
+ *
+ * `...cur` took them from the CURRENT run alone, so Whisper small's headline
+ * was whichever gram reported last -- a Kaggle CPU at 7x slower than real
+ * time -- while a T4 in the same file had signed 2x faster (founder, 30 Nov:
+ * "the fastest is not seen"). A node's own measurement carries the probe
+ * signature that covers it, so the headline stays checkable.
+ */
+export function mergeMeasurements(prev, cur, nodes = []) {
+  const out = { ...(prev || {}) };
+  for (const [k, v] of Object.entries(cur || {})) out[k] = pickBetterMeasurement(out[k], v);
+  for (const n of nodes) {
+    for (const [k, v] of Object.entries(n.measurements || {})) {
+      const passed = n.capabilities?.[k];
+      if (!v || typeof v !== 'object' || typeof passed !== 'boolean') continue;
+      if (out[k]?.node_did === n.node_did && out[k]?.ts) continue; // already the signed headline
+      out[k] = pickBetterMeasurement(out[k], {
+        ...v, passed, node_did: n.node_did, hardware: n.hardware || null,
+        ts: n.probed_at || null, payload_sha256: n.probe_payload_sha256 || null, signature: n.probe_signature || null,
+      });
+    }
+  }
+  return Object.keys(out).length ? out : cur;
+}
+
 function mergeModelCaps(prev = {}, cur = {}) {
   const out = { ...prev };
   for (const [cap, val] of Object.entries(cur)) {
@@ -982,6 +1009,7 @@ function mergeOneModel(prev, cur) {
     // the next. That is the exact failure the surrounding merge exists to prevent:
     // a signed sweep does not un-happen because its prober went to sleep.
     variants: mergeVariants(prev.variants, cur.variants),
+    measurements: mergeMeasurements(prev.measurements, cur.measurements, nodes),
     nodes,
   };
 }

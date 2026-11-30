@@ -26,6 +26,7 @@
 
 import { readFileSync, writeFileSync, existsSync, mkdirSync, readdirSync } from 'node:fs';
 import { writeJsonStable } from './stable-write.mjs';
+import { mediaOf } from './value-models.mjs';
 
 // One cadence, mirrored from builtin.SeasonCadence (epn-daemon). Weekly = ISO week.
 export const SEASON_CADENCE_DAYS = 7;
@@ -134,6 +135,10 @@ function observations(models) {
         ctx_trained: Number(extra.ctx_trained) || null,
         ctx_affordable: Number(extra.ctx_affordable) || null,
         tokens_per_sec: Number(n.tokens_per_sec || 0) || 0,
+        // A speech, music or video model's speed and its per-language scores
+        // (founder, 30 Nov: a season kept only tokens a second, so every
+        // speech result vanished from it).
+        media: mediaOf(n.measurements),
         held: held.sort(),
         hw,
         // Signed demand proxy: the rolling throughput observation carries how
@@ -146,7 +151,20 @@ function observations(models) {
 }
 
 function emptyClassRow() {
-  return { grams: 0, held_probes: 0, tokens_per_sec_best: null, effective_ctx_best: null, effective_ctx_stop: null, effective_ctx_ladder: null, ctx_trained: null, ctx_affordable: null, caps: {}, first_at: null, last_at: null, dids: new Set(), backends: new Set(), joules_per_token_best: null, energy_tier: null };
+  return { grams: 0, held_probes: 0, tokens_per_sec_best: null, realtime_factor_best: null, languages: {}, effective_ctx_best: null, effective_ctx_stop: null, effective_ctx_ladder: null, ctx_trained: null, ctx_affordable: null, caps: {}, first_at: null, last_at: null, dids: new Set(), backends: new Set(), joules_per_token_best: null, energy_tier: null };
+}
+
+/** The lowest error rate per language, with the speed it was heard at; the fastest speed apart. */
+function foldLanguages(into, langs) {
+  for (const [code, l] of Object.entries(langs || {})) {
+    const p = into[code];
+    const fastest = Math.min(p?.realtime_factor_best ?? Infinity, l.realtime_factor_best ?? l.realtime_factor ?? Infinity);
+    const better = !p || (l.error_rate != null && (p.error_rate == null || l.error_rate < p.error_rate));
+    const row = better ? { error_rate: l.error_rate ?? null, realtime_factor: l.realtime_factor ?? null, clips: l.clips ?? null } : { ...p };
+    row.realtime_factor_best = Number.isFinite(fastest) ? fastest : null;
+    into[code] = row;
+  }
+  return into;
 }
 
 function fold(row, o) {
@@ -164,6 +182,8 @@ function fold(row, o) {
   }
   row.held_probes += 1;
   if (o.tokens_per_sec > 0 && (row.tokens_per_sec_best === null || o.tokens_per_sec > row.tokens_per_sec_best)) row.tokens_per_sec_best = Number(o.tokens_per_sec.toFixed(2));
+  if (o.media?.realtime_factor > 0 && (row.realtime_factor_best === null || o.media.realtime_factor < row.realtime_factor_best)) row.realtime_factor_best = o.media.realtime_factor;
+  if (o.media) foldLanguages(row.languages, o.media.languages);
   if (o.effective_ctx > 0 && (row.effective_ctx_best === null || o.effective_ctx > row.effective_ctx_best)) {
     row.effective_ctx_best = o.effective_ctx;
     // The best proof's own account of itself travels with it.
@@ -182,6 +202,8 @@ function finishRow(row) {
   return {
     grams: row.dids.size, held_probes: row.held_probes,
     tokens_per_sec_best: row.tokens_per_sec_best, effective_ctx_best: row.effective_ctx_best,
+    ...(row.realtime_factor_best ? { realtime_factor_best: row.realtime_factor_best } : {}),
+    ...(Object.keys(row.languages || {}).length ? { languages: Object.fromEntries(Object.entries(row.languages).sort()) } : {}),
     effective_ctx_stop: row.effective_ctx_stop, effective_ctx_ladder: row.effective_ctx_ladder,
     ctx_trained: row.ctx_trained, ctx_affordable: row.ctx_affordable,
     caps: Object.fromEntries(Object.entries(row.caps).sort()),
@@ -208,6 +230,11 @@ function mergeRows(prev, cur) {
     out.ctx_affordable = prev.ctx_affordable ?? null;
   }
   if (prev.ctx_trained && (!out.ctx_trained || prev.ctx_trained > out.ctx_trained)) out.ctx_trained = prev.ctx_trained;
+  if (prev.realtime_factor_best > 0 && !(out.realtime_factor_best > 0 && out.realtime_factor_best <= prev.realtime_factor_best)) out.realtime_factor_best = prev.realtime_factor_best;
+  if (prev.languages || cur.languages) {
+    const langs = foldLanguages({ ...(cur.languages || {}) }, prev.languages || {});
+    if (Object.keys(langs).length) out.languages = Object.fromEntries(Object.entries(langs).sort());
+  }
   out.engine_backends = [...new Set([...(prev.engine_backends || []), ...(cur.engine_backends || [])])].sort();
   {
     const rank = { verified: 3, sensor: 2, modelled: 1 };

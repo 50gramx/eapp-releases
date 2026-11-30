@@ -221,6 +221,93 @@ const usd = (v) => (v >= 10 ? `$${Math.round(v)}` : v >= 0.01 ? `$${v.toFixed(2)
 const rate = (v) => (v >= 10 ? String(Math.round(v)) : v.toFixed(1));
 const cap = (s) => s[0].toUpperCase() + s.slice(1);
 
+// ── A MEDIA MODEL'S SPEED IS ITS REALTIME FACTOR, NOT TOKENS ────────────────
+//
+// Every speech row read "ran, not timed" and its "fastest" was whichever
+// machine came first, because only tokens a second was read (founder, 30 Nov:
+// the T4 and L4 ran Whisper 20-50x faster than the CPU named fastest). A
+// speech, music or video model signs realtime_factor (wall clock over media
+// seconds, lower is faster) per language; that is its speed here.
+
+/** Wall clock over media seconds across a node's languages, else its best media figure. */
+export function mediaOf(meas) {
+  const languages = {};
+  let wall = 0, media = 0, any = null;
+  const precisions = new Set();
+  for (const [k, v] of Object.entries(meas || {})) {
+    if (!v || typeof v !== 'object' || !(v.realtime_factor > 0)) continue;
+    if (v.precision) precisions.add(v.precision);
+    const lang = /^lang\.([a-z]{2,3})$/.exec(k);
+    if (lang) {
+      languages[lang[1]] = {
+        error_rate: typeof v.error_rate === 'number' ? +v.error_rate.toFixed(3) : null,
+        realtime_factor: +v.realtime_factor.toFixed(3),
+        clips: v.clips || null,
+        media_seconds: v.media_seconds || null,
+        precision: v.precision || null,
+      };
+      if (v.elapsed_ms > 0 && v.media_seconds > 0) { wall += v.elapsed_ms / 1000; media += v.media_seconds; }
+    } else if (/^audio\.|^video\./.test(k)) {
+      any = any == null ? v.realtime_factor : Math.min(any, v.realtime_factor);
+    }
+  }
+  const rtf = media > 0 ? wall / media : any;
+  if (!(rtf > 0)) return null;
+  return {
+    realtime_factor: +rtf.toFixed(3),
+    media_seconds: media > 0 ? +media.toFixed(1) : null,
+    languages,
+    precision: precisions.size === 1 ? [...precisions][0] : precisions.size > 1 ? 'mixed' : null,
+  };
+}
+
+/** How a realtime factor reads: "4.2× faster than real time" / "3.1× slower than real time". */
+export function realtimeWords(rtf) {
+  if (!(rtf > 0)) return null;
+  if (rtf < 0.95) return `${rate(1 / rtf)}× faster than real time`;
+  if (rtf <= 1.05) return 'about real time';
+  return `${rate(rtf)}× slower than real time`;
+}
+
+/** A run is faster than another: more tokens a second, else a lower realtime factor. */
+export function fasterRun(a, b) {
+  const ta = a?.tokens_per_sec || 0, tb = b?.tokens_per_sec || 0;
+  if (ta !== tb) return ta > tb;
+  const ra = a?.realtime_factor || Infinity, rb = b?.realtime_factor || Infinity;
+  return ra < rb;
+}
+
+const byFastest = (a, b) => (fasterRun(a, b) ? -1 : fasterRun(b, a) ? 1 : 0);
+
+/**
+ * Each language a media model was heard or spoken in, with its number: the
+ * lowest error rate any machine signed, its speed there, and the fastest
+ * machine for it. "Passed" alone hid Hindi at 25-35% errors behind a tick
+ * (founder, 30 Nov).
+ */
+export function languageResults(pool) {
+  const best = new Map();
+  const fastest = new Map();
+  for (const run of pool) {
+    for (const [code, l] of Object.entries(run.languages || {})) {
+      const row = {
+        code, language: LANG[code] || code, error_rate: l.error_rate, realtime_factor: l.realtime_factor,
+        clips: l.clips, machine: run.machine, build: run.build,
+      };
+      const p = best.get(code);
+      const better = !p
+        || (row.error_rate != null && (p.error_rate == null || row.error_rate < p.error_rate - 1e-9))
+        || (row.error_rate === p.error_rate && row.realtime_factor < p.realtime_factor);
+      if (better) best.set(code, row);
+      const f = fastest.get(code);
+      if (!f || l.realtime_factor < f.realtime_factor) fastest.set(code, { realtime_factor: l.realtime_factor, machine: run.machine });
+    }
+  }
+  return [...best.values()]
+    .map((r) => ({ ...r, fastest_realtime_factor: fastest.get(r.code).realtime_factor, fastest_machine: fastest.get(r.code).machine }))
+    .sort((a, b) => (a.error_rate ?? 9) - (b.error_rate ?? 9) || a.language.localeCompare(b.language));
+}
+
 function bottomLine(m) {
   const f = m.fastest;
   const api = m.hosted_api;
@@ -228,6 +315,15 @@ function bottomLine(m) {
   if (!f) {
     if (m.too_big_for_the_network) return `Not run here yet: it needs about ${m.download_gb} GB of memory and the largest machine on the network has ${m.largest_machine_gb} GB.${sells}`;
     return `Not measured here yet.${sells}`;
+  }
+  if (f.tokens_per_sec == null && f.realtime_factor > 0) {
+    const on = f.machine_detail ? f.machine : `a ${f.machine}`;
+    const heard = (m.language_results || []).filter((l) => l.error_rate != null);
+    const good = heard.filter((l) => l.error_rate <= 0.2).map((l) => l.language);
+    const langs = heard.length
+      ? ` ${m.kind === 'Text to speech' ? 'Its speech was heard back' : 'Measured on real speakers'} in ${heard.length} language${heard.length === 1 ? '' : 's'}${good.length ? `; under 20% errors in ${good.slice(0, 6).join(', ')}${good.length > 6 ? ` and ${good.length - 6} more` : ''}` : '; none under 20% errors yet'}.`
+      : '';
+    return `${cap(realtimeWords(f.realtime_factor))} on ${on}.${langs}${api ? ' OpenRouter also sells it.' : ''}`;
   }
   if (f.tokens_per_sec == null) {
     const where = `${m.machine_kinds} kind${m.machine_kinds === 1 ? '' : 's'} of machine`;
@@ -407,11 +503,27 @@ export function modelView(rows, { families = [], largestMachineGB = null, eviden
     byRef.set(e.name, list);
   }
 
+  // The member each published ref belongs to, so a fine-tune can find its base.
+  const memberByRef = new Map();
+  for (const f of fam.values()) {
+    for (const m of f.members || []) {
+      for (const a of m.artifacts || []) if (a.ref && a.attribution !== 'derivative' && !memberByRef.has(a.ref)) memberByRef.set(a.ref, `${f.id}/${m.id}`);
+    }
+  }
+  for (const r of rows) if (r.family && r.member && !memberByRef.has(r.ref)) memberByRef.set(r.ref, `${r.family}/${r.member}`);
+
   // Which member a row belongs to: a repackaging folds into its base.
   const baseOf = (r) => {
     const f = fam.get(r.family);
     const mem = f?.members?.find((m) => m.id === r.member);
-    if (!mem?.derivative || !mem.base) return { key: `${r.family}/${r.member}`, variantOf: null };
+    if (!mem?.derivative || !mem.base) {
+      // A FINE-TUNE IN A FAMILY OF ITS OWN (vasista22's Hindi, Tamil, Telugu
+      // Whisper) names its base on the artifact: it is a variant of that
+      // member, wherever the catalog filed it (founder, 30 Nov).
+      const art = mem?.artifacts?.find((a) => a.ref === r.ref) || mem?.artifacts?.[0];
+      const baseKey = art?.attribution === 'derivative' && art.base ? memberByRef.get(art.base) : null;
+      return { key: `${r.family}/${r.member}`, variantOf: baseKey && baseKey !== `${r.family}/${r.member}` ? baseKey : null };
+    }
     const base = f.members.find((m) => m.id === mem.base);
     const names = [base?.display_name, base?.id, ...(base?.artifacts || []).flatMap((a) => [a.base, refRepo(a.ref)])].filter(Boolean);
     if (base && isRepackage(mem.display_name || mem.id, names)) return { key: `${r.family}/${mem.base}`, variantOf: null };
@@ -452,10 +564,15 @@ export function modelView(rows, { families = [], largestMachineGB = null, eviden
         for (const n of e.nodes || []) {
           const mc = machineOf(n.hardware);
           const tps = n.tokens_per_sec > 0 ? n.tokens_per_sec : null;
-          const key = `${r.ref}|${mc?.key || 'unreported'}`;
+          const media = mediaOf(n.measurements);
+          // The weights that did the work: an int8 CPU run is not the FP32 build.
+          const runBuild = media?.precision && media.precision !== 'mixed'
+            ? [quantLabel(media.precision.toUpperCase()) || media.precision.toUpperCase(), r.publisher ? `by ${r.publisher}` : null].filter(Boolean).join(' ')
+            : build;
+          const key = `${r.ref}|${runBuild || ''}|${mc?.key || 'unreported'}`;
           const prev = runs.get(key);
           const dids = new Set([...(prev?._dids || []), n.node_did]);
-          if (prev && (prev.tokens_per_sec || 0) >= (tps || 0)) { prev._dids = dids; prev.machines = dids.size; continue; }
+          if (prev && !fasterRun({ tokens_per_sec: tps, realtime_factor: media?.realtime_factor }, prev)) { prev._dids = dids; prev.machines = dids.size; continue; }
           runs.set(key, {
             machine: mc?.name || 'machine not reported',
             machine_detail: mc,
@@ -463,8 +580,11 @@ export function modelView(rows, { families = [], largestMachineGB = null, eviden
             machines: dids.size,
             _dids: dids,
             tokens_per_sec: tps ? +tps.toFixed(2) : null,
+            realtime_factor: media?.realtime_factor ?? null,
+            media_seconds: media?.media_seconds ?? null,
+            languages: media && Object.keys(media.languages).length ? media.languages : null,
             context_tokens: (typeof n.effective_ctx === 'number' ? n.effective_ctx : n.effective_ctx?.value) || e.effective_ctx?.value || null,
-            build,
+            build: runBuild,
             ref: r.ref,
             engine: n.runtime || e.engine || r.engine || null,
             cost_usd_per_million: meteredUsdPerM(n.hardware, r.disk_mib, tps),
@@ -505,7 +625,7 @@ export function modelView(rows, { families = [], largestMachineGB = null, eviden
     const measured = [...runs.values()].map(({ _dids, ...x }) => (_dids ? { ...x, providers: [..._dids].filter(Boolean).map((d) => String(d).slice(-6).toLowerCase()) } : x));
     const known = measured.filter((x) => x.machine_detail || x.machine_class !== 'unknown');
     const pool = known.length ? known : measured;
-    const fastest = pool.filter((x) => x.tokens_per_sec > 0).sort((a, b) => b.tokens_per_sec - a.tokens_per_sec)[0] || pool[0] || null;
+    const fastest = pool.filter((x) => x.tokens_per_sec > 0 || x.realtime_factor > 0).sort(byFastest)[0] || pool[0] || null;
     const cheapest = pool.filter((x) => x.cost_usd_per_million > 0).sort((a, b) => a.cost_usd_per_million - b.cost_usd_per_million)[0] || null;
 
     // The build a buyer would download: the standard rung, else the smallest real one.
@@ -550,7 +670,8 @@ export function modelView(rows, { families = [], largestMachineGB = null, eviden
       machine_kinds: new Set(pool.map((x) => x.machine_class)).size,
       machines_total: pool.reduce((n, x) => n + (x.machines || 0), 0),
       weeks_measured: [...seasons].sort(),
-      measured_on: [...pool].sort((a, b) => (b.tokens_per_sec || 0) - (a.tokens_per_sec || 0)),
+      measured_on: [...pool].sort(byFastest),
+      language_results: languageResults(pool),
       hosted_api: apiRow ? {
         seller: 'OpenRouter',
         model_id: apiRow.openrouter_id,
@@ -569,7 +690,9 @@ export function modelView(rows, { families = [], largestMachineGB = null, eviden
         class: licRow?.class || 'unknown',
         source: licRow?.link || hubURL(licRepo) || null,
       },
-      builds: new Set(g.rows.map((r) => r.ref)).size,
+      // A build is the weights as run: the same ref at int8 is a second build.
+      builds: new Set([...g.rows.map((r) => `${r.ref}|${quantLabel(r.quant) || ''}`),
+        ...pool.filter((x) => x.ref).map((x) => `${x.ref}|${(x.build || '').replace(/(^| )by .*$/, '')}`)]).size,
       variants: [],
     };
     m.bottom_line = bottomLine(m);
@@ -582,7 +705,7 @@ export function modelView(rows, { families = [], largestMachineGB = null, eviden
     const base = m.variant_of && byPage.get(m.variant_of);
     if (!base) continue;
     m.based_on = base.model;
-    base.variants.push({ model: m.model, made_by: m.made_by, page: m.page, status: m.status, tokens_per_sec: m.fastest?.tokens_per_sec ?? null });
+    base.variants.push({ model: m.model, made_by: m.made_by, page: m.page, status: m.status, tokens_per_sec: m.fastest?.tokens_per_sec ?? null, realtime_factor: m.fastest?.realtime_factor ?? null });
   }
 
   // Measured first: the most it proved it can do, then how fast. Then what an
@@ -590,7 +713,7 @@ export function modelView(rows, { families = [], largestMachineGB = null, eviden
   const rank = (m) => (m.status === 'measured' ? 0 : m.hosted_api && !m.community_build ? 1 : m.hosted_api ? 2 : 3);
   out.sort((a, b) => rank(a) - rank(b)
     || (rank(a) === 0
-      ? b.skills_passed.length - a.skills_passed.length || (b.fastest?.tokens_per_sec || 0) - (a.fastest?.tokens_per_sec || 0)
+      ? b.skills_passed.length - a.skills_passed.length || byFastest(a.fastest, b.fastest)
       : (a.download_gb ?? Infinity) - (b.download_gb ?? Infinity))
     || a.model.localeCompare(b.model));
   return out;

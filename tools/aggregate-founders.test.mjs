@@ -29,6 +29,7 @@ import {
   verifyPrivateAggregate,
   verifyTurnStatement,
   pickBetterMeasurement,
+  mergeMeasurements,
   verifyEpochStatement,
   supersededSpeechScore,
 } from './aggregate-founders.mjs';
@@ -1820,6 +1821,21 @@ test('pickBetterMeasurement knows which way up each modality runs', () => {
   const early = { passed: true, elapsed_ms: 41000 };
   const late = { passed: true, elapsed_ms: 318000 };
   assert.equal(pickBetterMeasurement(late, early), early, 'otherwise, whoever finished first');
+});
+
+test('a model headline is the fastest node it lists, not whoever reported last', () => {
+  // 30 Nov: Whisper small's headline was a Kaggle CPU at 7x slower than real
+  // time; a T4 in the same file had signed 2x faster.
+  const cpu = { realtime_factor: 7.03, passed: true, node_did: 'cpu', ts: 2 };
+  const nodes = [
+    { node_did: 'cpu', capabilities: { 'audio.in': true }, measurements: { 'audio.in': { realtime_factor: 7.03 } } },
+    { node_did: 't4', capabilities: { 'audio.in': true }, probe_signature: 'sig', measurements: { 'audio.in': { realtime_factor: 0.48 } } },
+  ];
+  const out = mergeMeasurements({}, { 'audio.in': cpu }, nodes);
+  assert.equal(out['audio.in'].node_did, 't4');
+  assert.equal(out['audio.in'].signature, 'sig', 'the headline keeps the signature that covers it');
+  // An earlier run's better figure is not lost to a slower current one.
+  assert.equal(mergeMeasurements({ 'audio.in': { realtime_factor: 0.3, passed: true } }, { 'audio.in': cpu }, [])['audio.in'].realtime_factor, 0.3);
 });
 
 test('pickBetterMeasurement never lets an abandoned render outrank a finished one', () => {
