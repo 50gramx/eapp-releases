@@ -27,6 +27,10 @@ name: Build and Deploy Web App
 # build-bharatsphere rides) also runs this for evo/nightly = live.50gramx.com;
 # the check job takes seconds and builds only when the fingerprint moved.
 on:
+  # A change to this recipe builds at once (and is how a push can start it).
+  push:
+    branches: [main]
+    paths: ['.github/workflows/build-eapp-web.yml']
   workflow_run:
     workflows: ['Aggregate founder nodes']
     types: [completed]
