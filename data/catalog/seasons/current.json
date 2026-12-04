@@ -4,20 +4,21 @@
   "starts_at": "2026-11-30T00:00:00.000Z",
   "ends_at": "2026-12-07T00:00:00.000Z",
   "open": true,
-  "published_at": "2026-12-04T22:45:35.729Z",
+  "published_at": "2026-12-04T23:00:50.698Z",
   "contributors": {
-    "grams": 5,
+    "grams": 6,
     "classes": [
       "darwin/amd64/apple/8g",
       "linux/amd64/none/32g",
-      "windows/amd64/intel/16g"
+      "windows/amd64/intel/16g",
+      "windows/amd64/nvidia/64g"
     ]
   },
   "counts": {
-    "artifacts": 17,
-    "publishers": 9,
+    "artifacts": 19,
+    "publishers": 10,
     "by_cohort": {
-      "0": 4,
+      "0": 6,
       "1": 1,
       "2": 5,
       "3": 3
@@ -264,6 +265,44 @@
           "energy_tier": "modelled",
           "first_at": "2026-11-30T07:09:57.052Z",
           "last_at": "2026-11-30T12:06:13.459Z"
+        }
+      }
+    },
+    {
+      "ref": "hf.co/mradermacher/Airavata-GGUF:Q4_K_M",
+      "family": "airavata",
+      "member": "7b",
+      "engine": "ollama",
+      "quant": "Q4_K_M",
+      "publisher": "mradermacher",
+      "attribution": "quantizer",
+      "base": "ai4bharat/Airavata",
+      "derivative": false,
+      "cohort": 0,
+      "rung": 0,
+      "disk_mib": 3979,
+      "by_class": {
+        "windows/amd64/nvidia/64g": {
+          "grams": 1,
+          "held_probes": 1,
+          "tokens_per_sec_best": 75.59,
+          "effective_ctx_best": null,
+          "effective_ctx_stop": null,
+          "effective_ctx_ladder": null,
+          "ctx_trained": 4096,
+          "ctx_affordable": null,
+          "caps": {
+            "lang.en": 1,
+            "lang.hi": 1,
+            "output.long": 1
+          },
+          "engine_backends": [
+            "host"
+          ],
+          "joules_per_token_best": 4.299,
+          "energy_tier": "sensor",
+          "first_at": "2026-12-01T11:11:23.591Z",
+          "last_at": "2026-12-01T11:11:23.591Z"
         }
       }
     },
@@ -521,6 +560,70 @@
           "energy_tier": null,
           "first_at": "2026-11-30T04:29:32.177Z",
           "last_at": "2026-12-02T20:33:11.822Z"
+        }
+      }
+    },
+    {
+      "ref": "hf.co/unsloth/gemma-4-E2B-it-GGUF:Q4_K_M",
+      "family": "gemma-4",
+      "member": "e2b",
+      "engine": "ollama",
+      "quant": "Q4_K_M",
+      "publisher": "unsloth",
+      "attribution": "quantizer",
+      "base": "google/gemma-4-E2B-it",
+      "derivative": false,
+      "cohort": 0,
+      "rung": 0,
+      "disk_mib": 3902,
+      "by_class": {
+        "windows/amd64/nvidia/64g": {
+          "grams": 1,
+          "held_probes": 1,
+          "tokens_per_sec_best": 152.82,
+          "effective_ctx_best": 65536,
+          "effective_ctx_stop": "engine-could-not-serve",
+          "effective_ctx_ladder": "4096,8192,16384,32768,65536,131072",
+          "ctx_trained": 131072,
+          "ctx_affordable": null,
+          "caps": {
+            "code.reason": 1,
+            "code.write": 1,
+            "faithful_tool_result": 1,
+            "instruct.follow": 1,
+            "lang.am": 1,
+            "lang.bn": 1,
+            "lang.en": 1,
+            "lang.hi": 1,
+            "lang.kn": 1,
+            "lang.mr": 1,
+            "lang.nl": 1,
+            "lang.ru": 1,
+            "lang.sw": 1,
+            "lang.ta": 1,
+            "lang.te": 1,
+            "output.schema": 1,
+            "reason.channel": 1,
+            "structured_output": 1,
+            "thinking": 1,
+            "tools": 1,
+            "tools.call": 1,
+            "tools.faithful": 1,
+            "tools.loop_ends": 1,
+            "tools_loop_terminated": 1,
+            "vision": 1,
+            "vision.count": 1,
+            "vision.multi_image": 1,
+            "vision.read": 1,
+            "vision.spatial": 1
+          },
+          "engine_backends": [
+            "host"
+          ],
+          "joules_per_token_best": 3.129,
+          "energy_tier": "sensor",
+          "first_at": "2026-11-30T14:47:22.585Z",
+          "last_at": "2026-11-30T14:47:22.585Z"
         }
       }
     },
@@ -1174,6 +1277,14 @@
       }
     },
     {
+      "publisher": "mradermacher",
+      "held": 2,
+      "grams": 2,
+      "engines": {
+        "ollama": 2
+      }
+    },
+    {
       "publisher": "openbmb",
       "held": 2,
       "grams": 1,
@@ -1187,14 +1298,6 @@
       "grams": 2,
       "engines": {
         "speech-pod": 2
-      }
-    },
-    {
-      "publisher": "mradermacher",
-      "held": 1,
-      "grams": 1,
-      "engines": {
-        "ollama": 1
       }
     },
     {
@@ -1212,12 +1315,21 @@
       "engines": {
         "ollama": 1
       }
+    },
+    {
+      "publisher": "unsloth",
+      "held": 1,
+      "grams": 1,
+      "engines": {
+        "ollama": 1
+      }
     }
   ],
   "note": "Every number is a signed measurement or a count of them. grams is how many distinct nodes contributed: a verified floor, not a complete account. Lineage (publisher, attribution, base, cohort, rung) is from the catalog and is not a measurement.",
   "coverage": {
-    "hf.co/unsloth/gemma-4-E2B-it-GGUF:q4_k_m": {
+    "hf.co/unsloth/gemma-4-E2B-it-GGUF:Q4_K_M": {
       "linux/amd64/nvidia/256g": 1,
+      "windows/amd64/nvidia/64g": 1,
       "linux/amd64/nvidia/64g": 1,
       "windows/amd64/nvidia/16g": 2,
       "linux/amd64/nvidia/32g": 4,
@@ -1225,7 +1337,9 @@
       "linux/amd64/none/32g": 3,
       "windows/amd64/amd/16g": 1,
       "windows/amd64/nvidia/8g": 2,
-      "windows/amd64/intel/16g": 1
+      "windows/amd64/intel/16g": 1,
+      "unknown": 1,
+      "darwin/amd64/apple/8g": 1
     },
     "llama3.2:1b": {
       "darwin/arm64/apple/8g": 1,
@@ -1499,6 +1613,11 @@
       "linux/amd64/nvidia/64g": 1,
       "windows/amd64/intel/16g": 1
     },
+    "hf.co/mradermacher/Airavata-GGUF:Q4_K_M": {
+      "windows/amd64/nvidia/64g": 1,
+      "linux/amd64/nvidia/32g": 1,
+      "linux/amd64/nvidia/64g": 1
+    },
     "hf.co/openbmb/MiniCPM-V-4.6-gguf:Q4_K_M": {
       "linux/amd64/nvidia/64g": 1,
       "windows/amd64/intel/16g": 1
@@ -1614,10 +1733,6 @@
     "hf.co/meta-models/Muse-Glimmer-30B-GGUF:Q4_K_M": {
       "linux/amd64/nvidia/64g": 1
     },
-    "hf.co/mradermacher/Airavata-GGUF:Q4_K_M": {
-      "linux/amd64/nvidia/32g": 1,
-      "linux/amd64/nvidia/64g": 1
-    },
     "hf.co/mradermacher/GLM-OCR-GGUF:Q4_K_M": {
       "windows/amd64/nvidia/64g": 1,
       "linux/amd64/nvidia/64g": 1,
@@ -1632,6 +1747,10 @@
       "unknown": 2,
       "windows/amd64/intel/16g": 1,
       "windows/amd64/none/16g": 1
+    },
+    "hf.co/QuantFactory/OpenHathi-7B-Hi-v0.1-Base-GGUF:Q4_K_M": {
+      "linux/amd64/nvidia/32g": 1,
+      "linux/amd64/nvidia/64g": 1
     },
     "hf.co/Qwen/Qwen3-4B-GGUF:Q5_0": {
       "linux/amd64/nvidia/32g": 1,
@@ -1762,10 +1881,6 @@
     "hf.co/openbmb/MiniCPM-V-4.7-1B-gguf:Q8_0": {
       "linux/amd64/nvidia/64g": 1,
       "linux/amd64/none/32g": 1
-    },
-    "hf.co/QuantFactory/OpenHathi-7B-Hi-v0.1-Base-GGUF:Q4_K_M": {
-      "linux/amd64/nvidia/32g": 1,
-      "linux/amd64/nvidia/64g": 1
     },
     "hf.co/Qwen/Qwen3-4B-GGUF:Q5_K_M": {
       "linux/amd64/nvidia/32g": 1,
@@ -2531,19 +2646,6 @@
     "zai-org/CogVideoX-5b": {
       "linux/amd64/nvidia/32g": 1
     },
-    "hf.co/unsloth/gemma-4-E2B-it-GGUF:Q4_K_M": {
-      "unknown": 1,
-      "windows/amd64/nvidia/16g": 2,
-      "windows/amd64/intel/16g": 1,
-      "windows/amd64/nvidia/8g": 2,
-      "darwin/amd64/apple/8g": 1,
-      "linux/amd64/nvidia/32g": 2,
-      "linux/amd64/none/32g": 2,
-      "darwin/arm64/apple/16g": 1,
-      "linux/amd64/nvidia/256g": 1,
-      "linux/amd64/nvidia/64g": 1,
-      "windows/amd64/amd/16g": 1
-    },
     "hf.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF:Q4_K_M": {
       "windows/amd64/intel/16g": 2,
       "windows/amd64/nvidia/16g": 1,
@@ -2552,6 +2654,17 @@
       "linux/amd64/none/32g": 2,
       "windows/amd64/amd/16g": 1,
       "windows/amd64/nvidia/64g": 1
+    },
+    "hf.co/unsloth/gemma-4-E2B-it-GGUF:q4_k_m": {
+      "windows/amd64/intel/16g": 1,
+      "windows/amd64/nvidia/8g": 2,
+      "windows/amd64/nvidia/16g": 1,
+      "linux/amd64/nvidia/32g": 2,
+      "linux/amd64/none/32g": 2,
+      "darwin/arm64/apple/16g": 1,
+      "linux/amd64/nvidia/256g": 1,
+      "linux/amd64/nvidia/64g": 1,
+      "windows/amd64/amd/16g": 1
     },
     "hf.co/HauhauCS/Qwen3.8-27B-Uncensored-HauhauCS-Aggressive-MTP-GGUF:Q6_K_P": {
       "linux/amd64/nvidia/32g": 1
@@ -2573,7 +2686,7 @@
     }
   },
   "coverage_caps": {
-    "hf.co/unsloth/gemma-4-E2B-it-GGUF:q4_k_m": {
+    "hf.co/unsloth/gemma-4-E2B-it-GGUF:Q4_K_M": {
       "linux/amd64/nvidia/256g": {
         "code.reason": 1,
         "code.write": 1,
@@ -2600,6 +2713,37 @@
         "tools.faithful": 1,
         "tools.loop_ends": 1,
         "tools.multi_hop": 1,
+        "tools_loop_terminated": 1,
+        "vision": 1,
+        "vision.count": 1,
+        "vision.multi_image": 1,
+        "vision.read": 1,
+        "vision.spatial": 1
+      },
+      "windows/amd64/nvidia/64g": {
+        "code.reason": 1,
+        "code.write": 1,
+        "faithful_tool_result": 1,
+        "instruct.follow": 1,
+        "lang.am": 1,
+        "lang.bn": 1,
+        "lang.en": 1,
+        "lang.hi": 1,
+        "lang.kn": 1,
+        "lang.mr": 1,
+        "lang.nl": 1,
+        "lang.ru": 1,
+        "lang.sw": 1,
+        "lang.ta": 1,
+        "lang.te": 1,
+        "output.schema": 1,
+        "reason.channel": 1,
+        "structured_output": 1,
+        "thinking": 1,
+        "tools": 1,
+        "tools.call": 1,
+        "tools.faithful": 1,
+        "tools.loop_ends": 1,
         "tools_loop_terminated": 1,
         "vision": 1,
         "vision.count": 1,
@@ -2636,27 +2780,33 @@
         "vision.count": 1,
         "vision.multi_image": 1,
         "vision.read": 1,
-        "vision.spatial": 1
+        "vision.spatial": 1,
+        "lang.gu": 1,
+        "lang.ml": 1,
+        "lang.pa": 1,
+        "output.long": 1,
+        "research.synthesize": 1,
+        "tools.multi_hop": 1
       },
       "windows/amd64/nvidia/16g": {
-        "code.reason": 1,
-        "code.write": 1,
+        "code.reason": 2,
+        "code.write": 2,
         "faithful_tool_result": 2,
-        "instruct.follow": 1,
-        "lang.bn": 1,
-        "lang.en": 1,
-        "lang.gu": 1,
-        "lang.hi": 1,
-        "lang.kn": 1,
-        "lang.ml": 1,
-        "lang.mr": 1,
-        "lang.pa": 1,
-        "lang.ta": 1,
-        "lang.te": 1,
-        "output.long": 1,
+        "instruct.follow": 2,
+        "lang.bn": 2,
+        "lang.en": 2,
+        "lang.gu": 2,
+        "lang.hi": 2,
+        "lang.kn": 2,
+        "lang.ml": 2,
+        "lang.mr": 2,
+        "lang.pa": 2,
+        "lang.ta": 2,
+        "lang.te": 2,
+        "output.long": 2,
         "output.schema": 2,
         "reason.channel": 2,
-        "research.synthesize": 1,
+        "research.synthesize": 2,
         "structured_output": 2,
         "thinking": 2,
         "tools": 2,
@@ -2666,9 +2816,14 @@
         "tools.multi_hop": 2,
         "tools_loop_terminated": 2,
         "vision": 2,
-        "vision.multi_image": 1,
+        "vision.multi_image": 2,
         "vision.read": 2,
-        "vision.spatial": 1
+        "vision.spatial": 2,
+        "vision.count": 1,
+        "lang.am": 1,
+        "lang.nl": 1,
+        "lang.ru": 1,
+        "lang.sw": 1
       },
       "linux/amd64/nvidia/32g": {
         "code.reason": 4,
@@ -2691,20 +2846,44 @@
         "output.long": 2,
         "output.schema": 4,
         "reason.channel": 4,
-        "research.synthesize": 1,
+        "research.synthesize": 2,
         "structured_output": 4,
         "thinking": 4,
         "tools": 4,
         "tools.call": 4,
         "tools.faithful": 4,
         "tools.loop_ends": 4,
-        "tools.multi_hop": 1,
+        "tools.multi_hop": 2,
         "tools_loop_terminated": 4,
         "vision": 4,
         "vision.count": 4,
         "vision.multi_image": 4,
         "vision.read": 4,
-        "vision.spatial": 4
+        "vision.spatial": 4,
+        "lang.as": 1,
+        "lang.ne": 1,
+        "lang.or": 1,
+        "lang.si": 1,
+        "lang.uk": 1,
+        "lang.de": 1,
+        "lang.es": 1,
+        "lang.fr": 1,
+        "lang.he": 1,
+        "lang.ko": 1,
+        "lang.pt": 1,
+        "lang.ar": 1,
+        "lang.fa": 1,
+        "lang.it": 1,
+        "lang.tr": 1,
+        "lang.ur": 1,
+        "lang.id": 1,
+        "lang.ms": 1,
+        "lang.th": 1,
+        "lang.vi": 1,
+        "lang.zh": 1,
+        "lang.am": 1,
+        "lang.ru": 1,
+        "lang.sw": 1
       },
       "darwin/arm64/apple/16g": {
         "code.reason": 1,
@@ -2814,6 +2993,48 @@
         "vision.spatial": 1
       },
       "windows/amd64/intel/16g": {
+        "faithful_tool_result": 1,
+        "output.schema": 1,
+        "structured_output": 1,
+        "tools": 1,
+        "tools.call": 1,
+        "tools.faithful": 1,
+        "tools.loop_ends": 1,
+        "tools.multi_hop": 1,
+        "tools_loop_terminated": 1
+      },
+      "unknown": {
+        "code.reason": 1,
+        "code.write": 1,
+        "faithful_tool_result": 1,
+        "instruct.follow": 1,
+        "lang.am": 1,
+        "lang.bn": 1,
+        "lang.en": 1,
+        "lang.hi": 1,
+        "lang.kn": 1,
+        "lang.mr": 1,
+        "lang.nl": 1,
+        "lang.ru": 1,
+        "lang.sw": 1,
+        "lang.ta": 1,
+        "lang.te": 1,
+        "output.schema": 1,
+        "reason.channel": 1,
+        "structured_output": 1,
+        "thinking": 1,
+        "tools": 1,
+        "tools.call": 1,
+        "tools.faithful": 1,
+        "tools.loop_ends": 1,
+        "tools_loop_terminated": 1,
+        "vision": 1,
+        "vision.count": 1,
+        "vision.multi_image": 1,
+        "vision.read": 1,
+        "vision.spatial": 1
+      },
+      "darwin/amd64/apple/8g": {
         "faithful_tool_result": 1,
         "output.schema": 1,
         "structured_output": 1,
@@ -4624,6 +4845,26 @@
         "tools.call": 1
       }
     },
+    "hf.co/mradermacher/Airavata-GGUF:Q4_K_M": {
+      "windows/amd64/nvidia/64g": {
+        "lang.en": 1,
+        "lang.hi": 1,
+        "output.long": 1
+      },
+      "linux/amd64/nvidia/32g": {
+        "instruct.follow": 1,
+        "lang.en": 1,
+        "lang.hi": 1,
+        "output.long": 1
+      },
+      "linux/amd64/nvidia/64g": {
+        "code.reason": 1,
+        "instruct.follow": 1,
+        "lang.en": 1,
+        "lang.hi": 1,
+        "output.long": 1
+      }
+    },
     "hf.co/openbmb/MiniCPM-V-4.6-gguf:Q4_K_M": {
       "linux/amd64/nvidia/64g": {
         "code.reason": 1,
@@ -5452,21 +5693,6 @@
     "hf.co/meta-models/Muse-Glimmer-30B-GGUF:Q4_K_M": {
       "linux/amd64/nvidia/64g": {}
     },
-    "hf.co/mradermacher/Airavata-GGUF:Q4_K_M": {
-      "linux/amd64/nvidia/32g": {
-        "instruct.follow": 1,
-        "lang.en": 1,
-        "lang.hi": 1,
-        "output.long": 1
-      },
-      "linux/amd64/nvidia/64g": {
-        "code.reason": 1,
-        "instruct.follow": 1,
-        "lang.en": 1,
-        "lang.hi": 1,
-        "output.long": 1
-      }
-    },
     "hf.co/mradermacher/GLM-OCR-GGUF:Q4_K_M": {
       "windows/amd64/nvidia/64g": {
         "code.reason": 1,
@@ -5542,6 +5768,12 @@
         "tools.call": 1,
         "tools.loop_ends": 1,
         "tools_loop_terminated": 1
+      }
+    },
+    "hf.co/QuantFactory/OpenHathi-7B-Hi-v0.1-Base-GGUF:Q4_K_M": {
+      "linux/amd64/nvidia/32g": {},
+      "linux/amd64/nvidia/64g": {
+        "code.reason": 1
       }
     },
     "hf.co/Qwen/Qwen3-4B-GGUF:Q5_0": {
@@ -6297,12 +6529,6 @@
         "vision.multi_image": 1,
         "vision.read": 1,
         "vision.spatial": 1
-      }
-    },
-    "hf.co/QuantFactory/OpenHathi-7B-Hi-v0.1-Base-GGUF:Q4_K_M": {
-      "linux/amd64/nvidia/32g": {},
-      "linux/amd64/nvidia/64g": {
-        "code.reason": 1
       }
     },
     "hf.co/Qwen/Qwen3-4B-GGUF:Q5_K_M": {
@@ -10071,75 +10297,102 @@
     "zai-org/CogVideoX-5b": {
       "linux/amd64/nvidia/32g": {}
     },
-    "hf.co/unsloth/gemma-4-E2B-it-GGUF:Q4_K_M": {
-      "unknown": {
-        "code.reason": 1,
+    "hf.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF:Q4_K_M": {
+      "windows/amd64/intel/16g": {
+        "code.write": 2,
+        "faithful_tool_result": 2,
+        "instruct.follow": 2,
+        "lang.en": 2,
+        "output.schema": 2,
+        "structured_output": 2,
+        "tools": 2,
+        "tools.call": 2,
+        "tools.faithful": 2,
+        "tools.loop_ends": 2,
+        "tools_loop_terminated": 2,
+        "lang.kn": 1,
+        "output.long": 1,
+        "lang.nl": 1,
+        "lang.ja": 1,
+        "lang.pt": 1,
+        "lang.zh": 2,
+        "lang.ru": 1
+      },
+      "windows/amd64/nvidia/16g": {
         "code.write": 1,
         "faithful_tool_result": 1,
         "instruct.follow": 1,
-        "lang.am": 1,
-        "lang.bn": 1,
         "lang.en": 1,
-        "lang.hi": 1,
-        "lang.kn": 1,
-        "lang.mr": 1,
-        "lang.nl": 1,
-        "lang.ru": 1,
-        "lang.sw": 1,
-        "lang.ta": 1,
-        "lang.te": 1,
+        "output.long": 1,
         "output.schema": 1,
-        "reason.channel": 1,
         "structured_output": 1,
-        "thinking": 1,
         "tools": 1,
         "tools.call": 1,
         "tools.faithful": 1,
         "tools.loop_ends": 1,
         "tools_loop_terminated": 1,
-        "vision": 1,
-        "vision.count": 1,
-        "vision.multi_image": 1,
-        "vision.read": 1,
-        "vision.spatial": 1
+        "lang.nl": 1,
+        "lang.ru": 1
       },
-      "windows/amd64/nvidia/16g": {
-        "code.reason": 2,
+      "windows/amd64/nvidia/8g": {
+        "lang.en": 1,
+        "output.schema": 1,
+        "structured_output": 1
+      },
+      "linux/amd64/nvidia/32g": {
+        "code.write": 1,
+        "faithful_tool_result": 1,
+        "instruct.follow": 1,
+        "lang.en": 1,
+        "output.schema": 1,
+        "structured_output": 1,
+        "tools": 1,
+        "tools.call": 1,
+        "tools.faithful": 1,
+        "tools.loop_ends": 1,
+        "tools_loop_terminated": 1
+      },
+      "linux/amd64/none/32g": {
         "code.write": 2,
         "faithful_tool_result": 2,
         "instruct.follow": 2,
-        "lang.bn": 2,
         "lang.en": 2,
-        "lang.gu": 2,
-        "lang.hi": 2,
-        "lang.kn": 2,
-        "lang.ml": 2,
-        "lang.mr": 2,
-        "lang.pa": 2,
-        "lang.ta": 2,
-        "lang.te": 2,
-        "output.long": 2,
         "output.schema": 2,
-        "reason.channel": 2,
-        "research.synthesize": 2,
         "structured_output": 2,
-        "thinking": 2,
         "tools": 2,
         "tools.call": 2,
         "tools.faithful": 2,
         "tools.loop_ends": 2,
-        "tools.multi_hop": 2,
-        "tools_loop_terminated": 2,
-        "vision": 2,
-        "vision.multi_image": 2,
-        "vision.read": 2,
-        "vision.spatial": 2,
-        "vision.count": 1,
-        "lang.am": 1,
-        "lang.nl": 1,
-        "lang.ru": 1,
-        "lang.sw": 1
+        "tools_loop_terminated": 2
       },
+      "windows/amd64/amd/16g": {
+        "code.write": 1,
+        "faithful_tool_result": 1,
+        "instruct.follow": 1,
+        "lang.en": 1,
+        "output.schema": 1,
+        "structured_output": 1,
+        "tools": 1,
+        "tools.call": 1,
+        "tools.faithful": 1,
+        "tools.loop_ends": 1,
+        "tools_loop_terminated": 1
+      },
+      "windows/amd64/nvidia/64g": {
+        "code.write": 1,
+        "faithful_tool_result": 1,
+        "instruct.follow": 1,
+        "lang.en": 1,
+        "output.schema": 1,
+        "structured_output": 1,
+        "tools": 1,
+        "tools.call": 1,
+        "tools.faithful": 1,
+        "tools.loop_ends": 1,
+        "tools_loop_terminated": 1
+      }
+    },
+    "hf.co/unsloth/gemma-4-E2B-it-GGUF:q4_k_m": {
       "windows/amd64/intel/16g": {
         "faithful_tool_result": 1,
         "output.schema": 1,
@@ -10184,16 +10437,37 @@
         "vision.read": 1,
         "vision.spatial": 1
       },
-      "darwin/amd64/apple/8g": {
+      "windows/amd64/nvidia/16g": {
+        "code.reason": 1,
+        "code.write": 1,
         "faithful_tool_result": 1,
+        "instruct.follow": 1,
+        "lang.bn": 1,
+        "lang.en": 1,
+        "lang.gu": 1,
+        "lang.hi": 1,
+        "lang.kn": 1,
+        "lang.ml": 1,
+        "lang.mr": 1,
+        "lang.pa": 1,
+        "lang.ta": 1,
+        "lang.te": 1,
+        "output.long": 1,
         "output.schema": 1,
+        "reason.channel": 1,
+        "research.synthesize": 1,
         "structured_output": 1,
+        "thinking": 1,
         "tools": 1,
         "tools.call": 1,
         "tools.faithful": 1,
         "tools.loop_ends": 1,
         "tools.multi_hop": 1,
-        "tools_loop_terminated": 1
+        "tools_loop_terminated": 1,
+        "vision": 1,
+        "vision.multi_image": 1,
+        "vision.read": 1,
+        "vision.spatial": 1
       },
       "linux/amd64/nvidia/32g": {
         "code.reason": 2,
@@ -10215,45 +10489,21 @@
         "output.long": 2,
         "output.schema": 2,
         "reason.channel": 2,
-        "research.synthesize": 2,
+        "research.synthesize": 1,
         "structured_output": 2,
         "thinking": 2,
         "tools": 2,
         "tools.call": 2,
         "tools.faithful": 2,
         "tools.loop_ends": 2,
-        "tools.multi_hop": 2,
+        "tools.multi_hop": 1,
         "tools_loop_terminated": 2,
         "vision": 2,
         "vision.count": 2,
         "vision.multi_image": 2,
         "vision.read": 2,
         "vision.spatial": 2,
-        "lang.as": 1,
-        "lang.ne": 1,
-        "lang.or": 1,
-        "lang.si": 1,
-        "lang.uk": 1,
-        "lang.de": 1,
-        "lang.es": 1,
-        "lang.fr": 1,
-        "lang.he": 1,
-        "lang.ko": 1,
-        "lang.pt": 1,
-        "lang.ar": 1,
-        "lang.fa": 1,
-        "lang.it": 1,
-        "lang.pl": 1,
-        "lang.tr": 1,
-        "lang.ur": 1,
-        "lang.id": 1,
-        "lang.ms": 1,
-        "lang.th": 1,
-        "lang.vi": 1,
-        "lang.zh": 1,
-        "lang.am": 1,
-        "lang.ru": 1,
-        "lang.sw": 1
+        "lang.pl": 1
       },
       "linux/amd64/none/32g": {
         "code.reason": 2,
@@ -10382,13 +10632,7 @@
         "vision.count": 1,
         "vision.multi_image": 1,
         "vision.read": 1,
-        "vision.spatial": 1,
-        "lang.gu": 1,
-        "lang.ml": 1,
-        "lang.pa": 1,
-        "output.long": 1,
-        "research.synthesize": 1,
-        "tools.multi_hop": 1
+        "vision.spatial": 1
       },
       "windows/amd64/amd/16g": {
         "faithful_tool_result": 1,
@@ -10397,101 +10641,6 @@
         "tools.faithful": 1,
         "tools.loop_ends": 1,
         "tools.multi_hop": 1,
-        "tools_loop_terminated": 1
-      }
-    },
-    "hf.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF:Q4_K_M": {
-      "windows/amd64/intel/16g": {
-        "code.write": 2,
-        "faithful_tool_result": 2,
-        "instruct.follow": 2,
-        "lang.en": 2,
-        "output.schema": 2,
-        "structured_output": 2,
-        "tools": 2,
-        "tools.call": 2,
-        "tools.faithful": 2,
-        "tools.loop_ends": 2,
-        "tools_loop_terminated": 2,
-        "lang.kn": 1,
-        "output.long": 1,
-        "lang.nl": 1,
-        "lang.ja": 1,
-        "lang.pt": 1,
-        "lang.zh": 2,
-        "lang.ru": 1
-      },
-      "windows/amd64/nvidia/16g": {
-        "code.write": 1,
-        "faithful_tool_result": 1,
-        "instruct.follow": 1,
-        "lang.en": 1,
-        "output.long": 1,
-        "output.schema": 1,
-        "structured_output": 1,
-        "tools": 1,
-        "tools.call": 1,
-        "tools.faithful": 1,
-        "tools.loop_ends": 1,
-        "tools_loop_terminated": 1,
-        "lang.nl": 1,
-        "lang.ru": 1
-      },
-      "windows/amd64/nvidia/8g": {
-        "lang.en": 1,
-        "output.schema": 1,
-        "structured_output": 1
-      },
-      "linux/amd64/nvidia/32g": {
-        "code.write": 1,
-        "faithful_tool_result": 1,
-        "instruct.follow": 1,
-        "lang.en": 1,
-        "output.schema": 1,
-        "structured_output": 1,
-        "tools": 1,
-        "tools.call": 1,
-        "tools.faithful": 1,
-        "tools.loop_ends": 1,
-        "tools_loop_terminated": 1
-      },
-      "linux/amd64/none/32g": {
-        "code.write": 2,
-        "faithful_tool_result": 2,
-        "instruct.follow": 2,
-        "lang.en": 2,
-        "output.schema": 2,
-        "structured_output": 2,
-        "tools": 2,
-        "tools.call": 2,
-        "tools.faithful": 2,
-        "tools.loop_ends": 2,
-        "tools_loop_terminated": 2
-      },
-      "windows/amd64/amd/16g": {
-        "code.write": 1,
-        "faithful_tool_result": 1,
-        "instruct.follow": 1,
-        "lang.en": 1,
-        "output.schema": 1,
-        "structured_output": 1,
-        "tools": 1,
-        "tools.call": 1,
-        "tools.faithful": 1,
-        "tools.loop_ends": 1,
-        "tools_loop_terminated": 1
-      },
-      "windows/amd64/nvidia/64g": {
-        "code.write": 1,
-        "faithful_tool_result": 1,
-        "instruct.follow": 1,
-        "lang.en": 1,
-        "output.schema": 1,
-        "structured_output": 1,
-        "tools": 1,
-        "tools.call": 1,
-        "tools.faithful": 1,
-        "tools.loop_ends": 1,
         "tools_loop_terminated": 1
       }
     },
@@ -10676,7 +10825,17 @@
       }
     }
   },
-  "proving": [],
+  "proving": [
+    {
+      "gram": "54cd6c",
+      "ref": "hf.co/bartowski/sarvamai_sarvam-m-GGUF:Q4_K_M",
+      "family": "sarvam",
+      "member": "m",
+      "class": "windows/amd64/nvidia/64g",
+      "region": null,
+      "until": "2026-12-05T01:50:00.75488+01:00"
+    }
+  ],
   "grams": [
     {
       "gram": "dae679",
@@ -11007,20 +11166,22 @@
       "gram": "54cd6c",
       "os": "windows",
       "class": "windows/amd64/nvidia/64g",
-      "state": "offline",
-      "away_since": "2026-12-03T15:06:48.991711324Z",
-      "last_seen": "2026-12-03T15:06:48.991711324Z",
+      "state": "online",
+      "away_since": null,
+      "last_seen": "2026-12-04T22:59:26.705773427Z",
       "last_absence": "clean_stop",
       "last_absence_detail": "the task or console was closed — stopped on purpose",
       "power_source": "ac",
-      "awake_seconds": 38,
+      "awake_seconds": 786,
       "slept_seconds": null,
       "likely": null,
-      "engines": [],
+      "engines": [
+        "0"
+      ],
       "artifacts": 3729,
       "measured": 2,
       "failed": 13,
-      "queued": 1529,
+      "queued": 1322,
       "unreachable": 94,
       "unreachable_by_engine": {
         "audiogen": 2,
@@ -11037,7 +11198,7 @@
         "vision-task": 3,
         "vllm": 4
       },
-      "expected_hours": 184.43333333333334,
+      "expected_hours": 83.33333333333333,
       "expected_basis": "own samples",
       "eta_hours": null,
       "blocked": "pace"
@@ -11247,11 +11408,11 @@
       "class": "linux/amd64/none/4g",
       "state": "online",
       "away_since": null,
-      "last_seen": "2026-12-04T22:44:24.305824278Z",
+      "last_seen": "2026-12-04T22:59:27.174991932Z",
       "last_absence": "clean_stop",
       "last_absence_detail": "stopped on purpose (signal) — the machine may simply have been shut down",
       "power_source": "unknown",
-      "awake_seconds": 37033,
+      "awake_seconds": 37935,
       "slept_seconds": null,
       "likely": null,
       "engines": [
@@ -11405,11 +11566,11 @@
       "class": "linux/amd64/none/4g",
       "state": "online",
       "away_since": null,
-      "last_seen": "2026-12-04T22:44:21.742564162Z",
+      "last_seen": "2026-12-04T22:59:04.020239674Z",
       "last_absence": "restart",
       "last_absence_detail": "a new session started while the last one was still alive — a supervisor bounce, not a power failure",
       "power_source": "unknown",
-      "awake_seconds": 37044,
+      "awake_seconds": 37938,
       "slept_seconds": null,
       "likely": null,
       "engines": [
@@ -11446,11 +11607,11 @@
       "class": "linux/amd64/none/4g",
       "state": "online",
       "away_since": null,
-      "last_seen": "2026-12-04T22:44:20.828629722Z",
+      "last_seen": "2026-12-04T22:59:09.83654039Z",
       "last_absence": "restart",
       "last_absence_detail": "a new session started while the last one was still alive — a supervisor bounce, not a power failure",
       "power_source": "unknown",
-      "awake_seconds": 35754,
+      "awake_seconds": 36639,
       "slept_seconds": null,
       "likely": null,
       "engines": [
@@ -11524,6 +11685,46 @@
   "grams_note": "one row per gram: what it is, what its hardware can never reach, how far it has got, and its OWN priced estimate for the rest. There is no single fleet ETA, because a gram only proves what it can obtain.",
   "modalities": [
     {
+      "engine": "ollama",
+      "proved_artifacts": 7,
+      "measured": 7,
+      "unreachable": 0,
+      "capabilities": {
+        "code.write": 2,
+        "faithful_tool_result": 2,
+        "instruct.follow": 2,
+        "lang.en": 3,
+        "output.schema": 4,
+        "structured_output": 4,
+        "tools": 4,
+        "tools.call": 4,
+        "tools.faithful": 2,
+        "tools.loop_ends": 2,
+        "tools_loop_terminated": 2,
+        "lang.hi": 2,
+        "output.long": 1,
+        "vision": 3,
+        "vision.count": 3,
+        "vision.multi_image": 3,
+        "vision.read": 3,
+        "vision.spatial": 3,
+        "reason.channel": 2,
+        "thinking": 2,
+        "embed.vector": 1,
+        "code.reason": 1,
+        "lang.am": 1,
+        "lang.bn": 1,
+        "lang.kn": 1,
+        "lang.mr": 1,
+        "lang.nl": 1,
+        "lang.ru": 1,
+        "lang.sw": 1,
+        "lang.ta": 1,
+        "lang.te": 1
+      },
+      "classes": 3
+    },
+    {
       "engine": "speech-hf",
       "proved_artifacts": 7,
       "measured": 15,
@@ -11546,34 +11747,6 @@
         "lid.en": 7,
         "lid.ml": 2,
         "lid.ne": 2
-      },
-      "classes": 2
-    },
-    {
-      "engine": "ollama",
-      "proved_artifacts": 5,
-      "measured": 5,
-      "unreachable": 0,
-      "capabilities": {
-        "code.write": 1,
-        "faithful_tool_result": 1,
-        "instruct.follow": 1,
-        "lang.en": 1,
-        "output.schema": 3,
-        "structured_output": 3,
-        "tools": 3,
-        "tools.call": 3,
-        "tools.faithful": 1,
-        "tools.loop_ends": 1,
-        "tools_loop_terminated": 1,
-        "vision": 2,
-        "vision.count": 2,
-        "vision.multi_image": 2,
-        "vision.read": 2,
-        "vision.spatial": 2,
-        "reason.channel": 1,
-        "thinking": 1,
-        "embed.vector": 1
       },
       "classes": 2
     },
@@ -11681,6 +11854,52 @@
   "modalities_note": "per engine: how many artifacts this season proved, on how many hardware classes, which capabilities came back, and how many artifact-slots the fleet currently cannot reach at all (no Apple Silicon for MLX, no schedulable card for vLLM, no cluster for the speech pods). An engine with zero proved and a large unreachable count has never been shown to work on this network -- a statement about the network, not about the models.",
   "proving_note": "proving is a LEASE, not a fact: what each gram said it was working on when it last reported. It expires on its own, confers nothing and is never coverage. It is here so the network can be watched working.",
   "refusals": {
+    "hf.co/sarvamai/sarvam-30b-gguf:Q4_K_M": {
+      "windows/amd64/nvidia/64g": {
+        "cause": "unavailable",
+        "grams": 1,
+        "version": "60a8f4845287fbe68c775e3df1eab5bdb4d70d7b",
+        "first_at": "2026-11-25T11:54:33.2960875Z",
+        "last_at": "2026-11-25T11:54:33.2960875Z"
+      },
+      "linux/amd64/none/32g": {
+        "cause": "unavailable",
+        "grams": 1,
+        "version": "9d2ae7cb27396228124cb48126a8103a9e951e0a",
+        "first_at": "2026-11-08T01:34:21.882198941Z",
+        "last_at": "2026-11-08T01:34:21.882198941Z"
+      }
+    },
+    "hf.co/unsloth/Qwen3.8-27B-GGUF:Q4_K_M": {
+      "windows/amd64/nvidia/64g": {
+        "cause": "unavailable",
+        "grams": 1,
+        "version": "60a8f4845287fbe68c775e3df1eab5bdb4d70d7b",
+        "first_at": "2026-11-25T15:17:30.2982094Z",
+        "last_at": "2026-11-25T15:17:30.2982094Z"
+      },
+      "linux/amd64/none/32g": {
+        "cause": "unavailable",
+        "grams": 1,
+        "version": "9d2ae7cb27396228124cb48126a8103a9e951e0a",
+        "first_at": "2026-11-08T01:23:51.27613599Z",
+        "last_at": "2026-11-08T01:23:51.27613599Z"
+      },
+      "linux/amd64/nvidia/32g": {
+        "cause": "unavailable",
+        "grams": 1,
+        "version": "01b30ffe4451860e5afe2057a575d7854a1a9593",
+        "first_at": "2026-11-25T00:02:59.383209317Z",
+        "last_at": "2026-11-25T00:02:59.383209317Z"
+      },
+      "linux/amd64/nvidia/64g": {
+        "cause": "unavailable",
+        "grams": 1,
+        "version": "a5f43c79f3200c05f7793758ab43fdcb0e5d561c",
+        "first_at": "2026-11-07T00:35:55.360634359Z",
+        "last_at": "2026-11-07T00:35:55.360634359Z"
+      }
+    },
     "stabilityai/sd-turbo": {
       "windows/amd64/intel/16g": {
         "cause": "unloadable",
@@ -12084,52 +12303,6 @@
         "version": "9d2ae7cb27396228124cb48126a8103a9e951e0a",
         "first_at": "2026-11-08T01:22:05.625835634Z",
         "last_at": "2026-11-08T01:22:05.625835634Z"
-      }
-    },
-    "hf.co/unsloth/Qwen3.8-27B-GGUF:Q4_K_M": {
-      "linux/amd64/none/32g": {
-        "cause": "unavailable",
-        "grams": 1,
-        "version": "9d2ae7cb27396228124cb48126a8103a9e951e0a",
-        "first_at": "2026-11-08T01:23:51.27613599Z",
-        "last_at": "2026-11-08T01:23:51.27613599Z"
-      },
-      "windows/amd64/nvidia/64g": {
-        "cause": "unavailable",
-        "grams": 1,
-        "version": "60a8f4845287fbe68c775e3df1eab5bdb4d70d7b",
-        "first_at": "2026-11-25T15:17:30.2982094Z",
-        "last_at": "2026-11-25T15:17:30.2982094Z"
-      },
-      "linux/amd64/nvidia/32g": {
-        "cause": "unavailable",
-        "grams": 1,
-        "version": "01b30ffe4451860e5afe2057a575d7854a1a9593",
-        "first_at": "2026-11-25T00:02:59.383209317Z",
-        "last_at": "2026-11-25T00:02:59.383209317Z"
-      },
-      "linux/amd64/nvidia/64g": {
-        "cause": "unavailable",
-        "grams": 1,
-        "version": "a5f43c79f3200c05f7793758ab43fdcb0e5d561c",
-        "first_at": "2026-11-07T00:35:55.360634359Z",
-        "last_at": "2026-11-07T00:35:55.360634359Z"
-      }
-    },
-    "hf.co/sarvamai/sarvam-30b-gguf:Q4_K_M": {
-      "linux/amd64/none/32g": {
-        "cause": "unavailable",
-        "grams": 1,
-        "version": "9d2ae7cb27396228124cb48126a8103a9e951e0a",
-        "first_at": "2026-11-08T01:34:21.882198941Z",
-        "last_at": "2026-11-08T01:34:21.882198941Z"
-      },
-      "windows/amd64/nvidia/64g": {
-        "cause": "unavailable",
-        "grams": 1,
-        "version": "60a8f4845287fbe68c775e3df1eab5bdb4d70d7b",
-        "first_at": "2026-11-25T11:54:33.2960875Z",
-        "last_at": "2026-11-25T11:54:33.2960875Z"
       }
     },
     "hf.co/unsloth/gemma-4-26B-A4B-it-GGUF:Q4_K_M": {
@@ -12647,7 +12820,7 @@
           "bandwidth_grams": 2,
           "probe_ms_median": 0,
           "samples": 0,
-          "at": "2026-12-04T22:45:35.729Z"
+          "at": "2026-12-04T23:00:50.698Z"
         },
         "vision-task": {
           "probe_ms_median": 352437,
@@ -12657,7 +12830,7 @@
         "speech-hf": {
           "probe_ms_median": 3717454,
           "samples": 1,
-          "at": "2026-12-04T22:45:35.729Z"
+          "at": "2026-12-04T23:00:50.698Z"
         },
         "diffusers": {
           "probe_ms_median": 82449,
@@ -12678,7 +12851,7 @@
       "download_mib_per_sec_median": 10.1,
       "download_samples": 2,
       "carried_from": null,
-      "at": "2026-12-04T22:45:35.729Z",
+      "at": "2026-12-04T23:00:50.698Z",
       "token_prices": {
         "threads": 7,
         "vcpu_second_uusd": 10,
@@ -12695,7 +12868,7 @@
           "bandwidth_grams": 1,
           "probe_ms_median": 0,
           "samples": 0,
-          "at": "2026-12-04T22:45:35.729Z"
+          "at": "2026-12-04T23:00:50.698Z"
         },
         "ollama-host": {
           "probe_ms_median": 2804105,
@@ -12716,7 +12889,7 @@
       "download_mib_per_sec_median": 6.6,
       "download_samples": 1,
       "carried_from": null,
-      "at": "2026-12-04T22:45:35.729Z",
+      "at": "2026-12-04T23:00:50.698Z",
       "token_prices": {
         "threads": 15,
         "gpu_backed": true,
@@ -12733,7 +12906,7 @@
       "download_mib_per_sec_median": 4.4,
       "download_samples": 1,
       "carried_from": null,
-      "at": "2026-12-04T22:45:35.729Z",
+      "at": "2026-12-04T23:00:50.698Z",
       "token_prices": {
         "threads": 3,
         "vcpu_second_uusd": 10,
@@ -12806,7 +12979,7 @@
       },
       "download_mib_per_sec_median": 15,
       "download_samples": 1,
-      "at": "2026-12-04T22:45:35.729Z",
+      "at": "2026-12-04T23:00:50.698Z",
       "carried_from": null,
       "token_prices": {
         "threads": 9,
@@ -12821,7 +12994,7 @@
       "engines": {},
       "download_mib_per_sec_median": 7.3,
       "download_samples": 1,
-      "at": "2026-12-04T22:45:35.729Z",
+      "at": "2026-12-04T23:00:50.698Z",
       "carried_from": null,
       "token_prices": {
         "threads": 7,
@@ -12892,7 +13065,7 @@
           "bandwidth_grams": 2,
           "probe_ms_median": 0,
           "samples": 0,
-          "at": "2026-12-04T22:45:35.729Z"
+          "at": "2026-12-04T23:00:50.698Z"
         },
         "vllm": {
           "probe_ms_median": 0,
@@ -12907,7 +13080,7 @@
       },
       "download_mib_per_sec_median": 83.9,
       "download_samples": 1,
-      "at": "2026-12-04T22:45:35.729Z",
+      "at": "2026-12-04T23:00:50.698Z",
       "carried_from": null,
       "token_prices": {
         "threads": 3,
@@ -12935,12 +13108,12 @@
           "bandwidth_grams": 1,
           "probe_ms_median": 0,
           "samples": 0,
-          "at": "2026-12-04T22:45:35.729Z"
+          "at": "2026-12-04T23:00:50.698Z"
         }
       },
       "download_mib_per_sec_median": 80.7,
       "download_samples": 2,
-      "at": "2026-12-04T22:45:35.729Z",
+      "at": "2026-12-04T23:00:50.698Z",
       "carried_from": null,
       "token_prices": {
         "threads": 3,
@@ -12961,7 +13134,7 @@
         "tariff_basis": "bootstrap",
         "grams": 3
       },
-      "at": "2026-12-04T22:45:35.729Z",
+      "at": "2026-12-04T23:00:50.698Z",
       "carried_from": null
     },
     "linux/amd64/nvidia/256g": {
@@ -12992,14 +13165,14 @@
           "bandwidth_grams": 1,
           "probe_ms_median": 0,
           "samples": 0,
-          "at": "2026-12-04T22:45:35.729Z"
+          "at": "2026-12-04T23:00:50.698Z"
         },
         "vllm": {
           "eff_bytes_per_sec": 528851753160,
           "bandwidth_grams": 1,
           "probe_ms_median": 0,
           "samples": 0,
-          "at": "2026-12-04T22:45:35.729Z"
+          "at": "2026-12-04T23:00:50.698Z"
         },
         "speech-pod": {
           "probe_ms_median": 1648,
@@ -13020,7 +13193,7 @@
         "tariff_basis": "bootstrap",
         "grams": 2
       },
-      "at": "2026-12-04T22:45:35.729Z",
+      "at": "2026-12-04T23:00:50.698Z",
       "carried_from": null,
       "download_mib_per_sec_median": 116.8,
       "download_samples": 1
@@ -13035,7 +13208,7 @@
         "tariff_basis": "bootstrap",
         "grams": 3
       },
-      "at": "2026-12-04T22:45:35.729Z",
+      "at": "2026-12-04T23:00:50.698Z",
       "carried_from": null
     },
     "windows/amd64/amd/16g": {
@@ -13047,7 +13220,7 @@
           "bandwidth_grams": 1,
           "ms_per_active_gib": 206677,
           "probe_rate_grams": 1,
-          "at": "2026-12-04T22:45:35.729Z"
+          "at": "2026-12-04T23:00:50.698Z"
         }
       },
       "token_prices": {
@@ -13058,7 +13231,7 @@
         "tariff_basis": "bootstrap",
         "grams": 1
       },
-      "at": "2026-12-04T22:45:35.729Z",
+      "at": "2026-12-04T23:00:50.698Z",
       "carried_from": null,
       "download_mib_per_sec_median": 5.7,
       "download_samples": 1
@@ -13072,7 +13245,7 @@
           "bandwidth_grams": 1,
           "ms_per_active_gib": 23473,
           "probe_rate_grams": 1,
-          "at": "2026-12-04T22:45:35.729Z"
+          "at": "2026-12-04T23:00:50.698Z"
         }
       },
       "token_prices": {
@@ -13083,7 +13256,7 @@
         "tariff_basis": "bootstrap",
         "grams": 1
       },
-      "at": "2026-12-04T22:45:35.729Z",
+      "at": "2026-12-04T23:00:50.698Z",
       "carried_from": null,
       "download_mib_per_sec_median": 77.5,
       "download_samples": 1
@@ -13091,7 +13264,7 @@
   },
   "class_variance": {
     "linux/amd64/nvidia/32g": {
-      "ref": "hf.co/unsloth/gemma-4-E2B-it-GGUF:q4_k_m",
+      "ref": "hf.co/unsloth/gemma-4-E2B-it-GGUF:Q4_K_M",
       "grams": 4,
       "tps_spread": 1.1,
       "split": null,
@@ -13113,7 +13286,7 @@
       "streak": 3
     },
     "linux/amd64/none/32g": {
-      "ref": "hf.co/unsloth/gemma-4-E2B-it-GGUF:q4_k_m",
+      "ref": "hf.co/unsloth/gemma-4-E2B-it-GGUF:Q4_K_M",
       "grams": 3,
       "tps_spread": 5.3,
       "split": null,
@@ -13137,16 +13310,18 @@
   },
   "class_variance_note": "class_variance.<class>.split is the split in force; a split or merge is applied only after the same proposal held for 3 consecutive aggregates (history), and a class with fewer than 4 grams never splits.",
   "demand": {
-    "hf.co/unsloth/gemma-4-E2B-it-GGUF:q4_k_m": {
+    "hf.co/unsloth/gemma-4-E2B-it-GGUF:Q4_K_M": {
       "linux/amd64/nvidia/256g": 25677,
-      "linux/amd64/nvidia/64g": 25889,
+      "windows/amd64/nvidia/64g": 37524,
+      "linux/amd64/nvidia/64g": 25945,
       "windows/amd64/nvidia/16g": 72337,
-      "linux/amd64/nvidia/32g": 173731,
+      "linux/amd64/nvidia/32g": 317794,
       "darwin/arm64/apple/16g": 7992,
       "linux/amd64/none/32g": 57494,
       "windows/amd64/amd/16g": 4665,
       "windows/amd64/nvidia/8g": 3904,
-      "windows/amd64/intel/16g": 7510
+      "windows/amd64/intel/16g": 7510,
+      "darwin/amd64/apple/8g": 12096
     },
     "llama3.2:1b": {
       "darwin/arm64/apple/8g": 12797,
@@ -13274,6 +13449,11 @@
       "linux/amd64/nvidia/64g": 3856,
       "windows/amd64/intel/16g": 156
     },
+    "hf.co/mradermacher/Airavata-GGUF:Q4_K_M": {
+      "windows/amd64/nvidia/64g": 5949,
+      "linux/amd64/nvidia/32g": 20370,
+      "linux/amd64/nvidia/64g": 5924
+    },
     "hf.co/openbmb/MiniCPM-V-4.6-gguf:Q4_K_M": {
       "linux/amd64/nvidia/64g": 18386,
       "windows/amd64/intel/16g": 19520
@@ -13325,7 +13505,7 @@
     },
     "hf.co/bartowski/sarvamai_sarvam-m-GGUF:Q4_K_M": {
       "linux/amd64/nvidia/32g": 40301,
-      "windows/amd64/nvidia/64g": 11390
+      "windows/amd64/nvidia/64g": 12429
     },
     "hf.co/bullerwins/translategemma-4b-it-GGUF:Q4_K_M": {
       "windows/amd64/nvidia/64g": 60,
@@ -13353,10 +13533,6 @@
     "hf.co/meta-models/Muse-Glimmer-30B-GGUF:Q4_K_M": {
       "linux/amd64/nvidia/64g": 174
     },
-    "hf.co/mradermacher/Airavata-GGUF:Q4_K_M": {
-      "linux/amd64/nvidia/32g": 20370,
-      "linux/amd64/nvidia/64g": 5924
-    },
     "hf.co/mradermacher/GLM-OCR-GGUF:Q4_K_M": {
       "windows/amd64/nvidia/64g": 5151,
       "linux/amd64/nvidia/64g": 4735,
@@ -13370,6 +13546,10 @@
     "hf.co/mradermacher/Qwen3-VL-8B-Instruct-abliterated-GGUF:Q2_K": {
       "unknown": 92,
       "windows/amd64/intel/16g": 4350
+    },
+    "hf.co/QuantFactory/OpenHathi-7B-Hi-v0.1-Base-GGUF:Q4_K_M": {
+      "linux/amd64/nvidia/32g": 105255,
+      "linux/amd64/nvidia/64g": 50419
     },
     "hf.co/Qwen/Qwen3-4B-GGUF:Q5_0": {
       "linux/amd64/nvidia/32g": 17967,
@@ -13459,10 +13639,6 @@
     "hf.co/openbmb/MiniCPM-V-4.7-1B-gguf:Q8_0": {
       "linux/amd64/nvidia/64g": 3739,
       "linux/amd64/none/32g": 3296
-    },
-    "hf.co/QuantFactory/OpenHathi-7B-Hi-v0.1-Base-GGUF:Q4_K_M": {
-      "linux/amd64/nvidia/32g": 105255,
-      "linux/amd64/nvidia/64g": 50419
     },
     "hf.co/Qwen/Qwen3-4B-GGUF:Q5_K_M": {
       "linux/amd64/nvidia/32g": 15363,
@@ -13906,17 +14082,16 @@
     "qwen2.5:0.5b": {
       "unknown": 358
     },
-    "hf.co/unsloth/gemma-4-E2B-it-GGUF:Q4_K_M": {
+    "hf.co/unsloth/gemma-4-E2B-it-GGUF:q4_k_m": {
       "linux/amd64/nvidia/256g": 25677,
-      "linux/amd64/nvidia/64g": 25945,
+      "linux/amd64/nvidia/64g": 25889,
       "windows/amd64/nvidia/16g": 72337,
-      "linux/amd64/nvidia/32g": 317794,
+      "linux/amd64/nvidia/32g": 173731,
       "darwin/arm64/apple/16g": 7992,
       "linux/amd64/none/32g": 57494,
       "windows/amd64/amd/16g": 4665,
       "windows/amd64/nvidia/8g": 3904,
-      "windows/amd64/intel/16g": 7510,
-      "darwin/amd64/apple/8g": 12096
+      "windows/amd64/intel/16g": 7510
     },
     "hf.co/openbmb/MiniCPM-V-4.6-gguf:F16": {
       "linux/amd64/none/32g": 2524
