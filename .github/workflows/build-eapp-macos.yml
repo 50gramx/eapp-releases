@@ -177,6 +177,18 @@ jobs:
             --github-output "$GITHUB_OUTPUT" \
             --output "brand-delivery.json"
 
+      # The brand's own app icon (its contract's app-icon) in every icon slot;
+      # without one the app keeps the shared default (7 Dec 2026).
+      - name: Put the brand's app icon in
+        if: steps.brand.outputs.brand_app_icon != ''
+        shell: bash
+        env:
+          APP_ICON: ${{ steps.brand.outputs.brand_app_icon }}
+        run: |
+          PY=$(command -v python3 || command -v python)
+          "$PY" -m pip install --quiet pillow || "$PY" -m pip install --quiet --break-system-packages pillow
+          "$PY" tool/ci/apply_brand_icon.py "$APP_ICON"
+
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
