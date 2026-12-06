@@ -255,6 +255,23 @@ jobs:
             --dart-define=BRAND_PREFERRED_WALLPAPER="${{ steps.brand.outputs.brand_preferred_wallpaper }}" \
             --dart-define=BRAND_NAVIGATION_JSON_B64=${{ steps.brand.outputs.brand_navigation_json_b64 }}
 
+      # THE eAPP ON THE GRAMX'S OWN SITE (6 Dec 2026, founder: an eApp's web
+      # app is a site of its gramx, served by the edges, set up in the app).
+      # The build is published as a site archive beside its SHA-256, the shape
+      # a gramx site follows (epn-daemon serve_sites_source.go): a member gram
+      # notices the new archive and publishes it. No deploy secret of ours.
+      # Connect it once in the app's Sites (source address below).
+      - name: Publish the web build as the brand's site archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: web-${{ inputs.brand_id || 'evo' }}-${{ inputs.release_channel || 'nightly' }}
+        run: |
+          tar -czf "$RUNNER_TEMP/web.tar.gz" -C build/web .
+          ( cd "$RUNNER_TEMP" && sha256sum web.tar.gz | cut -d' ' -f1 > web.tar.gz.sha256 )
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1             || gh release create "$TAG" --repo "$GITHUB_REPOSITORY" --title "$TAG (web site archive)"                  --notes "The ${{ inputs.brand_id || 'evo' }} web app, for a gramx site to follow." --prerelease
+          gh release upload "$TAG" --repo "$GITHUB_REPOSITORY" --clobber "$RUNNER_TEMP/web.tar.gz" "$RUNNER_TEMP/web.tar.gz.sha256"
+          echo "Site source: https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/web.tar.gz" >> "$GITHUB_STEP_SUMMARY"
+
       # Pick the service account that can deploy to the project the contract
       # names. The deploy was guarded on a FIREBASE_SERVICE_ACCOUNT secret that
       # has never existed in this repo or the org, so every web build that got
