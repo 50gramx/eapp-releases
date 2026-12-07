@@ -286,14 +286,36 @@ jobs:
             extra=("$RUNNER_TEMP/site.tar.gz.delta.tar.gz" "$RUNNER_TEMP/site.tar.gz.delta.json")
             echo "changes archive: $(du -h "$RUNNER_TEMP/site.tar.gz.delta.tar.gz" | cut -f1)" >> "$GITHUB_STEP_SUMMARY"
           fi
+          # NEVER A GAP IN THE RELEASE (9 Dec 2026). `gh release upload --clobber`
+          # deletes the asset before it uploads the new one, so for the length of a
+          # 226 MB upload the company gramx found no site.tar.gz and every member
+          # gram answered "source answered 404". Here the new bytes go up under a
+          # staging name first; the old asset is renamed aside, the staged one takes
+          # its name (two renames, well under a second apart), and the old one goes.
+          asset_id() { gh api "repos/$REPO/releases/tags/site-latest" --jq ".assets[] | select(.name == \"$1\") | .id"; }
+          swap_asset() {
+            local file="$1" name="$2" stage="$2.new" old="$2.old" id
+            mkdir -p "$RUNNER_TEMP/up"; cp "$file" "$RUNNER_TEMP/up/$stage"
+            for n in "$stage" "$old"; do
+              id=$(asset_id "$n"); if [ -n "$id" ]; then gh api -X DELETE "repos/$REPO/releases/assets/$id" >/dev/null; fi
+            done
+            gh release upload site-latest --repo "$REPO" "$RUNNER_TEMP/up/$stage"
+            id=$(asset_id "$name")
+            if [ -n "$id" ]; then gh api -X PATCH "repos/$REPO/releases/assets/$id" -f name="$old" >/dev/null; fi
+            id=$(asset_id "$stage"); gh api -X PATCH "repos/$REPO/releases/assets/$id" -f name="$name" >/dev/null
+            id=$(asset_id "$old")
+            if [ -n "$id" ]; then gh api -X DELETE "repos/$REPO/releases/assets/$id" >/dev/null; fi
+          }
           if ! gh release view site-latest --repo "$REPO" >/dev/null 2>&1; then
             gh release create site-latest --repo "$REPO" --title "50gramx.com — latest build (rolling)" \
               --notes "The built 50gramx.com, followed by the company gramx's site. Replaced on every build." --latest=false
           fi
           # The checksum LAST: a member gram looks at it first, and only once it
           # moves does it read the changes and the archive, which are up by then.
-          gh release upload site-latest --repo "$REPO" --clobber "$RUNNER_TEMP/site.tar.gz" "$RUNNER_TEMP/site-changes.json" "${extra[@]}"
-          gh release upload site-latest --repo "$REPO" --clobber "$RUNNER_TEMP/site.tar.gz.sha256"
+          swap_asset "$RUNNER_TEMP/site.tar.gz" site.tar.gz
+          swap_asset "$RUNNER_TEMP/site-changes.json" site-changes.json
+          for f in "${extra[@]}"; do swap_asset "$f" "$(basename "$f")"; done
+          swap_asset "$RUNNER_TEMP/site.tar.gz.sha256" site.tar.gz.sha256
 
       # NO FIREBASE DEPLOY (founder, 15 Nov 2026). 50gramx.com is served by the
       # company gramx from the archive above; Firebase Hosting is no longer a
