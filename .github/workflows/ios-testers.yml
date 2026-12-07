@@ -1,0 +1,30 @@
+name: TestFlight testers for every app
+
+# Every App Store app with no internal TestFlight group gets one shaped like
+# the account's existing groups ("App Store Connect Users", every build), with
+# the union of their testers. build-eapp-ios.yml does this per app after each
+# upload; this is the catch-up for apps whose uploads went before it worked.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  testers:
+    runs-on: ubuntu-latest
+    env:
+      ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+      ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+      ASC_KEY_P8: ${{ secrets.ASC_KEY_P8 }}
+      BUNDLE_ID: '*'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/ios_testers.py
+          sparse-checkout-cone-mode: false
+      - name: Give every app the internal testers
+        run: |
+          python3 -m venv "$RUNNER_TEMP/asc"
+          "$RUNNER_TEMP/asc/bin/pip" install -q "pyjwt[crypto]" requests
+          "$RUNNER_TEMP/asc/bin/python" .github/ios_testers.py

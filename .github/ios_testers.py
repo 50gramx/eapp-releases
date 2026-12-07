@@ -7,7 +7,8 @@ no internal group, it is given one shaped like the account's existing ones
 testers. An app that already has an internal group is left alone, so a
 hand-made change is never undone.
 
-Needs ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 and BUNDLE_ID in the environment.
+Needs ASC_KEY_ID, ASC_ISSUER_ID, ASC_KEY_P8 and BUNDLE_ID in the environment
+(BUNDLE_ID "*" = every app on the account).
 """
 import os
 import sys
@@ -42,8 +43,17 @@ def internal_groups(app_id):
 
 
 def main():
-    bundle = os.environ["BUNDLE_ID"]
     apps = call("GET", "/apps", params={"limit": 200})["data"]
+    if os.environ["BUNDLE_ID"] == "*":
+        # Every app on the account (ios-testers.yml): the catch-up for apps
+        # whose builds went up before their group was made.
+        for app in apps:
+            give(app["attributes"]["bundleId"], apps)
+        return
+    give(os.environ["BUNDLE_ID"], apps)
+
+
+def give(bundle, apps):
     mine = next((a for a in apps if a["attributes"]["bundleId"] == bundle), None)
     if not mine:
         print(f"no App Store record for {bundle} yet; nothing to do")

@@ -424,9 +424,14 @@ jobs:
         continue-on-error: true
         env:
           BUNDLE_ID: ${{ steps.brand.outputs.ios_bundle_id }}
+        # The macOS runner's Python refuses a system-wide pip install (PEP 668,
+        # "externally-managed-environment"), which left every new app since
+        # 7 Dec 2026 with no tester group while this step still showed green.
+        # A venv of its own; a failure is a visible warning, never silent.
         run: |
-          python3 -m pip install -q "pyjwt[crypto]" requests
-          python3 .release-tools-repo/.github/ios_testers.py
+          python3 -m venv "$RUNNER_TEMP/asc" && "$RUNNER_TEMP/asc/bin/pip" install -q "pyjwt[crypto]" requests \r
+            && "$RUNNER_TEMP/asc/bin/python" .release-tools-repo/.github/ios_testers.py \r
+            || { echo "::warning title=TestFlight testers::$BUNDLE_ID got no internal tester group (see this step's log)"; exit 1; }
 
       # THE RELEASES PAGE LISTS iOS LIKE EVERY OTHER PLATFORM: the same
       # release-metadata.json the catalog reads for Android and desktop. The .ipa
