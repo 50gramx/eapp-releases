@@ -58,9 +58,13 @@ def give(bundle, apps):
     if not mine:
         print(f"no App Store record for {bundle} yet; nothing to do")
         return
-    if internal_groups(mine["id"]):
-        print(f"{bundle} already has an internal TestFlight group; left as it is")
-        return
+    have = internal_groups(mine["id"])
+    group = None
+    for g in have:
+        if call("GET", f"/betaGroups/{g['id']}/betaTesters", params={"limit": 1})["data"]:
+            print(f"{bundle} already has internal testers; left as it is")
+            return
+        group = group or g  # an empty group (an earlier run made it, then failed to fill it)
 
     name, testers = None, set()
     for app in apps:
@@ -74,14 +78,29 @@ def give(bundle, apps):
         print("no other app has internal testers to copy; nothing to do")
         return
 
-    group = call("POST", "/betaGroups", json={"data": {
-        "type": "betaGroups",
-        "attributes": {"name": name or "Internal testers", "isInternalGroup": True, "hasAccessToAllBuilds": True},
-        "relationships": {"app": {"data": {"type": "apps", "id": mine["id"]}}},
-    }})["data"]
-    call("POST", f"/betaGroups/{group['id']}/relationships/betaTesters",
-         json={"data": [{"type": "betaTesters", "id": t} for t in sorted(testers)]})
-    print(f"{bundle}: internal group '{group['attributes']['name']}' with {len(testers)} testers, every build")
+    if group is None:
+        group = call("POST", "/betaGroups", json={"data": {
+            "type": "betaGroups",
+            "attributes": {"name": name or "Internal testers", "isInternalGroup": True, "hasAccessToAllBuilds": True},
+            "relationships": {"app": {"data": {"type": "apps", "id": mine["id"]}}},
+        }})["data"]
+    # One at a time: App Store Connect refuses the whole list (409 "Tester(s)
+    # cannot be assigned") when any one tester cannot see this app, e.g. a user
+    # whose role does not reach every app. The others still get it.
+    added, refused = 0, []
+    for t in sorted(testers):
+        r = requests.post(API + f"/betaGroups/{group['id']}/relationships/betaTesters",
+                          headers={"Authorization": "Bearer " + token()}, timeout=60,
+                          json={"data": [{"type": "betaTesters", "id": t}]})
+        if r.status_code < 400:
+            added += 1
+        else:
+            refused.append(t)
+            detail = r.json().get("errors", [{}])[0].get("detail", r.text[:200]) if r.text else r.status_code
+            print(f"  tester {t}: {r.status_code} {detail}")
+    print(f"{bundle}: internal group '{group['attributes']['name']}', {added} testers added, {len(refused)} refused, every build")
+    if not added:
+        sys.exit(f"{bundle}: no tester could be added")
 
 
 if __name__ == "__main__":
