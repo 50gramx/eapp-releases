@@ -66,38 +66,37 @@ def give(bundle, apps):
             return
         group = group or g  # an empty group (an earlier run made it, then failed to fill it)
 
-    name, testers = None, set()
-    for app in apps:
-        if app["id"] == mine["id"]:
-            continue
-        for g in internal_groups(app["id"]):
-            name = name or g["attributes"]["name"]
-            for t in call("GET", f"/betaGroups/{g['id']}/betaTesters", params={"limit": 200})["data"]:
-                testers.add(t["id"])
-    if not testers:
-        print("no other app has internal testers to copy; nothing to do")
+    # Internal testers are the account's App Store Connect users (the UI's
+    # "Add testers" offers exactly those). Copying other apps' tester records
+    # does not work: App Store Connect refuses each with 409 "Tester(s) cannot
+    # be assigned" (7 Dec 2026). Each user is invited into the group by email.
+    name = next((g["attributes"]["name"] for app in apps if app["id"] != mine["id"]
+                 for g in internal_groups(app["id"])), None)
+    users = [u["attributes"] for u in call("GET", "/users", params={"limit": 200})["data"]
+             if u["attributes"].get("allAppsVisible", True)]
+    if not users:
+        print("the account lists no users who see every app; nothing to do")
         return
 
     if group is None:
         group = call("POST", "/betaGroups", json={"data": {
             "type": "betaGroups",
-            "attributes": {"name": name or "Internal testers", "isInternalGroup": True, "hasAccessToAllBuilds": True},
+            "attributes": {"name": name or "App Store Connect Users", "isInternalGroup": True, "hasAccessToAllBuilds": True},
             "relationships": {"app": {"data": {"type": "apps", "id": mine["id"]}}},
         }})["data"]
-    # One at a time: App Store Connect refuses the whole list (409 "Tester(s)
-    # cannot be assigned") when any one tester cannot see this app, e.g. a user
-    # whose role does not reach every app. The others still get it.
     added, refused = 0, []
-    for t in sorted(testers):
-        r = requests.post(API + f"/betaGroups/{group['id']}/relationships/betaTesters",
-                          headers={"Authorization": "Bearer " + token()}, timeout=60,
-                          json={"data": [{"type": "betaTesters", "id": t}]})
+    for u in users:
+        r = requests.post(API + "/betaTesters", headers={"Authorization": "Bearer " + token()}, timeout=60,
+                          json={"data": {"type": "betaTesters",
+                                         "attributes": {"email": u["username"], "firstName": u.get("firstName") or "",
+                                                        "lastName": u.get("lastName") or ""},
+                                         "relationships": {"betaGroups": {"data": [{"type": "betaGroups", "id": group["id"]}]}}}})
         if r.status_code < 400:
             added += 1
         else:
-            refused.append(t)
+            refused.append(u["username"])
             detail = r.json().get("errors", [{}])[0].get("detail", r.text[:200]) if r.text else r.status_code
-            print(f"  tester {t}: {r.status_code} {detail}")
+            print(f"  user {len(refused)}: {r.status_code} {detail}")
     print(f"{bundle}: internal group '{group['attributes']['name']}', {added} testers added, {len(refused)} refused, every build")
     if not added:
         sys.exit(f"{bundle}: no tester could be added")
