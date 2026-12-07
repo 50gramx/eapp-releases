@@ -194,6 +194,36 @@ jobs:
             rm -rf "$prev"; mkdir -p "$prev"
           fi
           sums() { ( cd "$1" 2>/dev/null && find . -type f -print0 | sort -z | xargs -0 -r sha256sum ) || true; }
+                    # ONE GENERATION OF OLD CHUNKS STAYS (8 Dec 2026). A page loaded
+                    # before a build still names that build's hashed _next/static files.
+                    # A build that drops them at once answers those pages' own CSS and JS
+                    # with 404 until the reader reloads, and the edge serves the HTML of
+                    # the build before for a minute or more. So the previous build's
+                    # chunks that this one no longer uses are carried over, and the
+                    # hidden .carried list says which: the next build drops them. Two
+                    # generations at most, never an unbounded set.
+                    if [ -d "$prev/out/_next/static" ]; then
+                      LC_ALL=C; export LC_ALL
+                      ( cd "$prev/out" && find _next/static -type f ! -name .carried | sort ) > "$RUNNER_TEMP/prev-static.txt"
+                      ( cd out && find _next/static -type f ! -name .carried 2>/dev/null | sort ) > "$RUNNER_TEMP/new-static.txt" || true
+                      if [ -f "$prev/out/_next/static/.carried" ]; then
+                        sort "$prev/out/_next/static/.carried" > "$RUNNER_TEMP/prev-carried.txt"
+                      else
+                        : > "$RUNNER_TEMP/prev-carried.txt"
+                      fi
+                      comm -23 "$RUNNER_TEMP/prev-static.txt" "$RUNNER_TEMP/new-static.txt" \
+                        | comm -23 - "$RUNNER_TEMP/prev-carried.txt" > "$RUNNER_TEMP/carry.txt"
+                      while IFS= read -r f; do
+                        [ -n "$f" ] || continue
+                        mkdir -p "out/$(dirname "$f")"
+                        cp -p "$prev/out/$f" "out/$f"
+                      done < "$RUNNER_TEMP/carry.txt"
+                      if [ -s "$RUNNER_TEMP/carry.txt" ]; then
+                        cp "$RUNNER_TEMP/carry.txt" out/_next/static/.carried
+                        echo "Kept $(wc -l < "$RUNNER_TEMP/carry.txt") chunk files of the previous build for pages still loading it." >> "$GITHUB_STEP_SUMMARY"
+                      fi
+                      unset LC_ALL
+                    fi
           sums out > "$RUNNER_TEMP/new.sums"
           sums "$prev/out" > "$RUNNER_TEMP/prev.sums"
           node - "$RUNNER_TEMP/prev.sums" "$RUNNER_TEMP/new.sums" "$RUNNER_TEMP/site-changes.json" <<'JS'
