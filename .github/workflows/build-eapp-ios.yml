@@ -213,7 +213,15 @@ jobs:
           test -n "$BUNDLE_ID" || { echo "the brand contract names no iOS bundle id"; exit 1; }
           PBX=ios/Runner.xcodeproj/project.pbxproj
           # The app target and its tests; the tests keep their own suffix.
-          sed -i '' "s/PRODUCT_BUNDLE_IDENTIFIER = com.example.eappLive;/PRODUCT_BUNDLE_IDENTIFIER = $BUNDLE_ID; DEVELOPMENT_TEAM = $TEAM_ID; CODE_SIGN_STYLE = Automatic;/" "$PBX"
+          # THE ENTITLEMENTS (Dec 2026): passkeys for 50gramx.com (associated
+          # domain webcredentials) and the keychain group the store apps share
+          # (one Firebase sign-in across them). Set on the app target only; the
+          # tests keep none. Automatic signing adds these capabilities to the
+          # App ID when the profile is made, so no certificate or profile is
+          # created here.
+          test -f ios/Runner/Runner.entitlements || { echo "ios/Runner/Runner.entitlements is missing"; exit 1; }
+          sed -i '' "s/PRODUCT_BUNDLE_IDENTIFIER = com.example.eappLive;/PRODUCT_BUNDLE_IDENTIFIER = $BUNDLE_ID; DEVELOPMENT_TEAM = $TEAM_ID; CODE_SIGN_STYLE = Automatic; CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;/" "$PBX"
+          grep -c "CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;" "$PBX"
           sed -i '' "s/PRODUCT_BUNDLE_IDENTIFIER = com.example.eappLive.RunnerTests;/PRODUCT_BUNDLE_IDENTIFIER = $BUNDLE_ID.RunnerTests;/" "$PBX"
           grep -c "PRODUCT_BUNDLE_IDENTIFIER = $BUNDLE_ID;" "$PBX"
           P=ios/Runner/Info.plist
