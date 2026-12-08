@@ -208,6 +208,7 @@ jobs:
           BUNDLE_ID: ${{ steps.brand.outputs.ios_bundle_id }}
           TEAM_ID: ${{ steps.brand.outputs.ios_team_id }}
           DISPLAY: ${{ steps.brand.outputs.ios_display_name || steps.brand.outputs.brand_display_name }}
+          GOOGLE_IOS_CLIENT_ID: ${{ steps.brand.outputs.ios_google_client_id }}
         run: |
           set -euo pipefail
           test -n "$BUNDLE_ID" || { echo "the brand contract names no iOS bundle id"; exit 1; }
@@ -230,6 +231,21 @@ jobs:
           /usr/libexec/PlistBuddy -c "Delete :ITSAppUsesNonExemptEncryption" "$P" 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" "$P"
           echo "bundle $BUNDLE_ID, team $TEAM_ID, shown as $DISPLAY"
+          # GOOGLE (Dec 2026): the brand contract's ios.google-client-id, only when the
+          # founder has supplied it. Nothing is invented: without it no URL scheme is
+          # added and the build says so, and native Google stays "not configured".
+          if [ -n "$GOOGLE_IOS_CLIENT_ID" ]; then
+            GID_PREFIX=$(printf '%s' "$GOOGLE_IOS_CLIENT_ID" | sed 's|\.apps\.googleusercontent\.com$||')
+            test -n "$GID_PREFIX" || { echo "the brand's google-client-id is not an iOS client id"; exit 1; }
+            /usr/libexec/PlistBuddy -c "Add :GIDClientID string $GOOGLE_IOS_CLIENT_ID" "$P"
+            /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" "$P" 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0 dict" "$P"
+            /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" "$P"
+            /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string com.googleusercontent.apps.$GID_PREFIX" "$P"
+            echo "google client id set for $BUNDLE_ID"
+          else
+            echo "no ios.google-client-id in the brand contract: native Google is not configured in this build"
+          fi
 
       # The world asks for the camera, location, motion and microphone. iOS ends
       # any app that asks without saying why, so the reasons go in first.
@@ -296,6 +312,8 @@ jobs:
       # build passes. Without them every iOS build came out as the default brand
       # (evo), whatever bundle id it was signed under.
       - name: Build (no signing)
+        env:
+          GOOGLE_IOS_CLIENT_ID: ${{ steps.brand.outputs.ios_google_client_id }}
         run: |
           set -euo pipefail
           DEFINES=(
@@ -325,6 +343,9 @@ jobs:
             --dart-define=BRAND_PREFERRED_WALLPAPER="${{ steps.brand.outputs.brand_preferred_wallpaper }}"
             --dart-define=BRAND_NAVIGATION_JSON_B64="${{ steps.brand.outputs.brand_navigation_json_b64 }}"
           )
+          if [ -n "${GOOGLE_IOS_CLIENT_ID:-}" ]; then
+            DEFINES+=(--dart-define=GOOGLE_IOS_CLIENT_ID="$GOOGLE_IOS_CLIENT_ID")
+          fi
           # Version is the date, the build number the run: both always increase.
           # COMPILED ONCE (13 Nov). When the archive below runs, it compiles the
           # app itself, so this step only writes Flutter's configuration (the
