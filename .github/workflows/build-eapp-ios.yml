@@ -234,18 +234,29 @@ jobs:
           # GOOGLE (Dec 2026): the brand contract's ios.google-client-id, only when the
           # founder has supplied it. Nothing is invented: without it no URL scheme is
           # added and the build says so, and native Google stays "not configured".
+          # ONE URL TYPE carries both schemes: GramX's own (the store apps ask iOS
+          # whether GramX is installed, so only GramX registers it) and the reversed
+          # client id. Written only for the GramX brand (evo) and when the client id exists.
+          GID_PREFIX=""
           if [ -n "$GOOGLE_IOS_CLIENT_ID" ]; then
             GID_PREFIX=$(printf '%s' "$GOOGLE_IOS_CLIENT_ID" | sed 's|\.apps\.googleusercontent\.com$||')
             test -n "$GID_PREFIX" || { echo "the brand's google-client-id is not an iOS client id"; exit 1; }
             /usr/libexec/PlistBuddy -c "Add :GIDClientID string $GOOGLE_IOS_CLIENT_ID" "$P"
-            /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" "$P" 2>/dev/null || true
-            /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0 dict" "$P"
-            /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" "$P"
-            /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:0 string com.googleusercontent.apps.$GID_PREFIX" "$P"
-            echo "google client id set for $BUNDLE_ID"
-          else
-            echo "no ios.google-client-id in the brand contract: native Google is not configured in this build"
           fi
+          if [ "${BRAND_ID:-}" = "evo" ] || [ -n "$GID_PREFIX" ]; then
+            /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" "$P" 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0 dict" "$P" 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" "$P" 2>/dev/null || true
+            N=0
+            if [ "${BRAND_ID:-}" = "evo" ]; then
+              /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:$N string fiftygramx" "$P"
+              N=$((N + 1))
+            fi
+            if [ -n "$GID_PREFIX" ]; then
+              /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:$N string com.googleusercontent.apps.$GID_PREFIX" "$P"
+            fi
+          fi
+          echo "google client id: ${GID_PREFIX:+set}${GID_PREFIX:-not in the brand contract, native Google not configured}"
 
       # The world asks for the camera, location, motion and microphone. iOS ends
       # any app that asks without saying why, so the reasons go in first.
