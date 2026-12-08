@@ -213,6 +213,19 @@ jobs:
           printf '%s' "$SA" > "$GOOGLE_APPLICATION_CREDENTIALS"
           chmod 600 "$GOOGLE_APPLICATION_CREDENTIALS"
 
+      # Firestore rules tests run against the emulator BEFORE any deploy, so a
+      # failing rule stops this job before `firebase deploy` touches the project.
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Test Firestore rules (emulator)
+        working-directory: bharatsphere
+        run: |
+          npm install --no-save --no-package-lock --no-audit --no-fund @firebase/rules-unit-testing firebase
+          firebase emulators:exec --only firestore --project demo-gramx-rules "node --test 'test/rules/*.test.js'"
+
       - name: Validate Firestore indexes
         working-directory: bharatsphere
         run: node scripts/validate-indexes.js --project bharatsphere-app-dev
@@ -332,6 +345,18 @@ jobs:
           fi
           printf '%s' "$SA" > "$GOOGLE_APPLICATION_CREDENTIALS"
           chmod 600 "$GOOGLE_APPLICATION_CREDENTIALS"
+
+      # Rules tests gate the live deploy too (see the demo job).
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Test Firestore rules (emulator)
+        working-directory: bharatsphere
+        run: |
+          npm install --no-save --no-package-lock --no-audit --no-fund @firebase/rules-unit-testing firebase
+          firebase emulators:exec --only firestore --project demo-gramx-rules "node --test 'test/rules/*.test.js'"
 
       - name: Validate Firestore indexes
         working-directory: bharatsphere
