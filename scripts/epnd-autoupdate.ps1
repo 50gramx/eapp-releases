@@ -20,6 +20,36 @@ $ErrorActionPreference = 'Continue'
 $SmallTimeout = 120
 $BigTimeout   = 600
 
+# -- EVERY WAIT HAS A DEADLINE, AND THE RUN HAS ONE TOO ------------------------
+#
+# The task is registered with a ten-minute execution limit (PT10M) and
+# MultipleInstances IgnoreNew. A run that outlives its window blocks every later
+# run, so the run's own work must finish inside that limit by construction.
+#
+# Invoke-WebRequest's TimeoutSec bounds the response START, not a body that
+# trickles, so a slow 90 MB fetch could run as long as it liked and each of its
+# retries multiplied that. curl.exe's --max-time is a hard total for the whole
+# transfer. Every fetch is capped by the deadline of the phase it belongs to.
+# The main body must finish by RunDeadline; the self-update tail always runs
+# under SelfDeadline, which leaves it room inside the task's limit.
+$RunDeadline  = (Get-Date).AddSeconds(480)
+$SelfDeadline = (Get-Date).AddSeconds(570)
+
+function Invoke-Bounded {
+  param([string]$Uri, [string]$OutFile, [int]$MaxSeconds, [int]$Attempts, [datetime]$Deadline)
+  $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
+  if (-not (Test-Path $curl)) { throw 'curl.exe is not available; refusing an unbounded download' }
+  for ($i = 1; $i -le $Attempts; $i++) {
+    $left = [int][math]::Floor(($Deadline - (Get-Date)).TotalSeconds)
+    $cap = [math]::Min($MaxSeconds, $left)
+    if ($cap -lt 10) { throw "no time left in this run for $Uri" }
+    & $curl --fail --silent --show-error --location --connect-timeout 20 --max-time $cap --output $OutFile $Uri
+    if ($LASTEXITCODE -eq 0) { return }
+    if ($i -lt $Attempts) { Start-Sleep -Seconds 5 }
+  }
+  throw "download failed after $Attempts attempt(s): $Uri"
+}
+
 # Keep THIS updater script current too. The updater replaces epnd.exe but never
 # itself, so a bug in the updater -- like the em dash on line 79 that Windows
 # PowerShell decoded as a smart quote, ending the string early and derailing the
@@ -41,7 +71,7 @@ function Update-Self {
   if ($selfHave -eq $selfWant) { return }
 
   try {
-    Invoke-WebRequest -Uri "$Base/epnd-autoupdate.ps1" -OutFile (Join-Path $Tmp 'self.ps1') -UseBasicParsing -TimeoutSec $SmallTimeout -ErrorAction Stop
+    Invoke-Bounded -Uri "$Base/epnd-autoupdate.ps1" -OutFile (Join-Path $Tmp 'self.ps1') -MaxSeconds 60 -Attempts 2 -Deadline $SelfDeadline
     $selfGot = (Get-FileHash -Path (Join-Path $Tmp 'self.ps1') -Algorithm SHA256).Hash.ToLower()
     if ($selfGot -ne $selfWant) { return }
 
@@ -91,7 +121,14 @@ function Repair-GramTasks {
       if ($t.Settings.StopIfGoingOnBatteries)     { $why += 'battery-stop' }
       # PT0S is "no limit". Anything else (PT72H by default) force-kills a
       # long-running daemon; for the updater it is merely wrong.
-      if ($t.Settings.ExecutionTimeLimit -and $t.Settings.ExecutionTimeLimit -ne 'PT0S') { $why += 'exec-limit' }
+      # ONE DESIRED VALUE PER TASK, SET BY THIS FUNCTION AND BY NOTHING ELSE.
+      # The updater must be ten minutes (a wedged run ends at the limit); the
+      # daemon must be unlimited (it is long-running by design). The earlier
+      # repair asked for PT0S on both, and a second repair asked for PT10M on the
+      # updater, so every pass flipped the limit and the updater ran unlimited.
+      $wantLimit = if ($name -eq 'GramNodeAutoUpdate') { 'PT10M' } else { 'PT0S' }
+      $curLimit = if ($t.Settings.ExecutionTimeLimit) { [string]$t.Settings.ExecutionTimeLimit } else { 'PT0S' }
+      if ($curLimit -ne $wantLimit) { $why += 'exec-limit' }
 
       $triggers = @($t.Triggers)
       $needLogon = $false
@@ -107,7 +144,7 @@ function Repair-GramTasks {
 
       $t.Settings.DisallowStartIfOnBatteries = $false
       $t.Settings.StopIfGoingOnBatteries = $false
-      $t.Settings.ExecutionTimeLimit = 'PT0S'
+      $t.Settings.ExecutionTimeLimit = $wantLimit
       if ($needLogon) { $triggers += (New-ScheduledTaskTrigger -AtLogOn) }
 
       Set-ScheduledTask -TaskName $name -Settings $t.Settings -Trigger $triggers -ErrorAction Stop | Out-Null
@@ -181,7 +218,7 @@ function Set-LogonEntry {
 function Resume-GramNode {
   param([string]$Bin, [string]$Dest)
   try {
-    $procs = @(Get-CimInstance Win32_Process -Filter "Name='epnd.exe'" -ErrorAction SilentlyContinue)
+    $procs = @(Get-CimInstance Win32_Process -Filter "Name='epnd.exe'" -OperationTimeoutSec 20 -ErrorAction SilentlyContinue)
     $mine = @($procs | Where-Object { $_.ExecutablePath -eq $Bin })
     if ($mine.Count -gt 0) { return $false }
     # AN UNREADABLE PATH IS NOT AN ABSENT NODE.
@@ -257,49 +294,6 @@ function Write-UpdateFailure {
 #
 # So stamp what was seen on EVERY run, satisfied or not. Unlike fleet-events
 # this file is READ by the daemon, never drained: the current value is the fact.
-# -- REPAIR THE TASK'S TIME LIMIT, BECAUSE INSTALL-TIME IS NOT REACHABLE -----
-#
-# The update task was registered with ExecutionTimeLimit Zero, which means
-# UNLIMITED, alongside MultipleInstances IgnoreNew, which means no new run
-# starts while one is alive. Together: one run that never returns ends the
-# update cadence on that machine forever, and Task Scheduler never intervenes.
-#
-# This fleet's roomy Windows gram last wrote "updated" at 13:47 and had produced
-# nothing 86 minutes later -- five windows missed -- while a peer had already
-# taken the next build. The script reaches its state write and then enters the
-# restart path, which install.ps1 itself records as unreliable: "Stop-
-# ScheduledTask does NOT reliably kill epnd.exe".
-#
-# Fixing install.ps1 alone reaches nobody who is already installed, which is the
-# same trap as the hardcoded BIN path and the launchd interval. So the updater
-# repairs its own task, the way its sibling repairs its own launchd plist.
-#
-# Registering with -RunLevel Highest was the change that made this possible:
-# modifying a task in the root folder requires elevation, so a Limited updater
-# could never repair the settings on a node that already exists.
-function Repair-UpdateTaskLimit {
-    $name = 'GramNodeAutoUpdate'
-    try {
-        $task = Get-ScheduledTask -TaskName $name -ErrorAction Stop
-    } catch {
-        return  # not our machine to fix
-    }
-    # PT0S is how Zero is stored, and an empty value means the same "no limit".
-    $limit = $task.Settings.ExecutionTimeLimit
-    if ($limit -and $limit -ne 'PT0S') { return }
-
-    try {
-        $task.Settings.ExecutionTimeLimit = 'PT10M'
-        Set-ScheduledTask -TaskName $name -Settings $task.Settings -ErrorAction Stop | Out-Null
-        Write-Host 'repaired auto-update task: execution time limit unlimited -> 10 minutes' 
-    } catch {
-        # Almost always elevation. Reported, never fatal: everything else this
-        # script does still works, and saying so is how the next person knows
-        # why the machine keeps stalling.
-        Write-Host "note: could not repair the auto-update task time limit ($($_.Exception.Message))"
-    }
-}
-
 function Get-EpnHome {
   if ($env:EPN_HOME) { return $env:EPN_HOME }
   return (Join-Path $env:USERPROFILE '.epn')
@@ -312,10 +306,18 @@ function Get-EpnHome {
 function Get-BinVersion {
   param([string]$Bin)
   if (-not (Test-Path $Bin)) { return "" }
+  # A child process with a hard wait. An unbounded "& epnd version" here wedged a
+  # run before its state was written, and this runs on every pass.
+  $o = Join-Path ([System.IO.Path]::GetTempPath()) ("epnd-ver-" + [guid]::NewGuid() + ".out")
+  $e = "$o.err"
   try {
-    $out = & $Bin version 2>$null | Select-Object -First 1
-    if ($out -match '^epnd\s+(\S+)') { return $Matches[1] }
-  } catch { }
+    $p = Start-Process -FilePath $Bin -ArgumentList 'version' -NoNewWindow -PassThru -RedirectStandardOutput $o -RedirectStandardError $e
+    if (-not $p.WaitForExit(15000)) { try { $p.Kill() } catch { } ; return "" }
+    $first = Get-Content -Path $o -TotalCount 1 -ErrorAction SilentlyContinue
+    if ($first -match '^epnd\s+(\S+)') { return $Matches[1] }
+  } catch { } finally {
+    Remove-Item -Path $o, $e -Force -ErrorAction SilentlyContinue
+  }
   return ""
 }
 
@@ -458,11 +460,7 @@ $arch = if ([System.Environment]::Is64BitOperatingSystem) {
 $asset = "epnd-windows-$arch.exe"
 $dest = if ($env:EPND_INSTALL) { $env:EPND_INSTALL } else { Join-Path $env:LOCALAPPDATA 'epnd' }
 $bin = Join-Path $dest 'epnd.exe'
-
-# Repaired before anything else this run does, so a machine whose task can never
-# be interrupted stops being permanently stuck at the earliest possible moment --
-# including on the very run that is itself about to wedge.
-Repair-UpdateTaskLimit
+$taskName = 'GramNode'
 
 $sums = "$base/checksums.txt"
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("epnd-update-" + [System.Guid]::NewGuid())
@@ -476,13 +474,13 @@ $logonEntry = Set-LogonEntry -Bin $bin -Dest $dest
 $started = Resume-GramNode -Bin $bin -Dest $dest
 Write-FleetEvent -Dest $dest -Repaired $repaired -Started $started -NeedsElevation $script:NeedsElevation -LogonEntry $logonEntry
 
-try {
+function Invoke-EpndUpdate {
   # Fetch the latest checksum
   try {
-    Invoke-WebRequest -Uri $sums -OutFile (Join-Path $tmp 'checksums.txt') -UseBasicParsing -TimeoutSec $SmallTimeout -ErrorAction Stop
+    Invoke-Bounded -Uri $sums -OutFile (Join-Path $tmp 'checksums.txt') -MaxSeconds $SmallTimeout -Attempts 2 -Deadline $RunDeadline
   } catch {
     Write-Host "could not fetch checksums.txt" -ForegroundColor Gray
-    exit 0
+    return 0
   }
 
   # THE SELF-UPDATE RUNS LAST, NOT HERE. See Update-Self at the end of this file.
@@ -496,7 +494,7 @@ try {
   if (-not $line) {
     Write-UpdaterState -Bin $bin -Asset $asset -Action 'no_checksum_entry' -Behind $false
     Write-Host "no checksum entry for $asset" -ForegroundColor Gray
-    exit 0
+    return 0
   }
 
   $want = ($line.Line -split '\s+')[0]
@@ -588,29 +586,17 @@ try {
   # in 6.0), so the loop is written out. Three attempts, five seconds apart,
   # matching the .sh exactly -- two updaters that disagree about how hard to try
   # are two different products.
-  $dlAttempt = 0
   try {
-    while ($true) {
-      $dlAttempt++
-      try {
-        Invoke-WebRequest -Uri "$base/$asset" -OutFile (Join-Path $tmp 'epnd.exe') -UseBasicParsing -TimeoutSec $BigTimeout -ErrorAction Stop
-        break
-      } catch {
-        # The last attempt rethrows into the outer catch, which is the one that
-        # reports and exits. Anything earlier sleeps and goes round again.
-        if ($dlAttempt -ge 3) { throw }
-        Start-Sleep -Seconds 5
-      }
-    }
+    Invoke-Bounded -Uri "$base/$asset" -OutFile (Join-Path $tmp 'epnd.exe') -MaxSeconds $BigTimeout -Attempts 3 -Deadline $RunDeadline
   } catch {
-    Write-Error "download failed after $dlAttempt attempt(s): $_"
-    exit 1
+    Write-Error "download failed: $_"
+    return 1
   }
 
   $got = (Get-FileHash -Path (Join-Path $tmp 'epnd.exe') -Algorithm SHA256 -ErrorAction Stop).Hash.ToLower()
   if ($got -ne $want.ToLower()) {
     Write-Error "checksum mismatch (want $want got $got)"
-    exit 1
+    return 1
   }
 
   # -- HAND OVER IF THE DAEMON IS ALIVE; SWAP ONLY IF IT IS NOT ------------
@@ -652,7 +638,7 @@ try {
     if (Write-StagedUpdate -Verified (Join-Path $tmp 'epnd.exe') -Bin $bin -Version $want -Sha256 $got) {
       Write-UpdaterState -Bin $bin -Asset $asset -Action 'handover_pending' -Behind $false
       Write-Host "staged for handover - the daemon will finish its work and swap itself" -ForegroundColor Green
-      exit 0
+      return 0
     }
     Write-Host "could not stage for handover - falling back to the hard swap" -ForegroundColor Yellow
   } elseif ($stagedStale) {
@@ -673,7 +659,7 @@ try {
   # binary file-locked -- which made the in-place swap fail and the node silently
   # stay on the old build. Kill the actual running binary at $bin (path-matched;
   # fall back to any epnd.exe if the path can't be read).
-  $procs = Get-CimInstance Win32_Process -Filter "Name='epnd.exe'" -ErrorAction SilentlyContinue
+  $procs = Get-CimInstance Win32_Process -Filter "Name='epnd.exe'" -OperationTimeoutSec 20 -ErrorAction SilentlyContinue
   $targets = $procs | Where-Object { $_.ExecutablePath -eq $bin }
   if (-not $targets) { $targets = $procs }
   $targets | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
@@ -713,8 +699,7 @@ try {
       # stuck on an old version for a reason a person can act on.
       Write-UpdateFailure -Dest $dest -Reason $reason -RolledBack $true
       Start-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
-      Update-Self -Base $base -SumsPath (Join-Path $tmp 'checksums.txt') -Tmp $tmp
-      exit 0
+      return 0
     }
   }
 
@@ -747,8 +732,7 @@ try {
     # binary fails to start and says so, which is still better than a task that
     # was never asked to run.
     Start-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
-    Update-Self -Base $base -SumsPath (Join-Path $tmp 'checksums.txt') -Tmp $tmp
-    exit 1
+    return 1
   }
   Remove-Item $old -Force -ErrorAction SilentlyContinue
   Write-Host "updated epnd from $tag" -ForegroundColor Green
@@ -757,8 +741,23 @@ try {
   Write-UpdaterState -Bin $bin -Asset $asset -Action 'updated' -Behind $false
   }
 
-  # ALWAYS LAST, and now always REACHED. See the note on the up-to-date branch.
-  Update-Self -Base $base -SumsPath (Join-Path $tmp 'checksums.txt') -Tmp $tmp
+  return 0
+}
+
+# THE SELF-UPDATE RUNS ON EVERY EXIT. It used to run only where the body reached
+# its last line, so a run that exited early (no checksum entry, handover staged,
+# download refused) never refreshed this script, and a fix to the updater could
+# not reach the machines that needed it. It now runs in finally, under its own
+# deadline, whatever the body returned.
+$rc = 1
+try {
+  $rc = Invoke-EpndUpdate
 } finally {
+  $sumsFile = Join-Path $tmp 'checksums.txt'
+  if (Test-Path $sumsFile) {
+    Update-Self -Base $base -SumsPath $sumsFile -Tmp $tmp
+  }
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }
+exit $rc
+
