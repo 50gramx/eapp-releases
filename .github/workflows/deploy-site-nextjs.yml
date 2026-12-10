@@ -104,17 +104,29 @@ jobs:
           dest="$GITHUB_WORKSPACE/public/world/viewer"
           mkdir -p "$dest"
           tmp=$(mktemp -d)
-          for f in epn.wasm wasm_exec.js epn-shell.js geodata.js world-viewer.html checksums.txt; do
+          for f in epn.wasm wasm_exec.js epn-shell.js world-viewer.html checksums.txt; do
             curl -fsSL --retry 3 --retry-delay 5 -o "$tmp/$f" "$base/$f"
           done
+          # geodata.js (the region outlines) is optional for one release cycle: until
+          # build-epnd publishes it, the viewer serves without outlines instead of the
+          # site build failing. It is used only when its checksum is published too.
+          geo=0
+          if curl -fsSL --retry 3 --retry-delay 5 -o "$tmp/geodata.js" "$base/geodata.js"; then geo=1; else
+            echo "::warning::geodata.js is not in epnd-latest yet; the viewer serves without its outlines"
+          fi
           # VERIFY BEFORE SERVING. These arrive over the network now rather than
           # out of a compiler, so the published checksums are the only thing
           # standing between a truncated download and a broken viewer shipped
-          # to every reader. grep the four lines we care about; checksums.txt
-          # also covers the binaries, which are not here.
+          # to every reader. checksums.txt also covers the binaries, which are not here.
           ( cd "$tmp"
-            grep -E ' (epn\.wasm|wasm_exec\.js|epn-shell\.js|geodata\.js|world-viewer\.html)$' checksums.txt > viewer.sums
-            if [ "$(wc -l < viewer.sums)" -ne 5 ]; then
+            grep -E ' (epn\.wasm|wasm_exec\.js|epn-shell\.js|world-viewer\.html)$' checksums.txt > viewer.sums
+            if [ "$geo" = 1 ] && grep -qE ' geodata\.js$' checksums.txt; then
+              grep -E ' geodata\.js$' checksums.txt >> viewer.sums
+            else
+              geo=0; rm -f geodata.js
+            fi
+            n=$(wc -l < viewer.sums)
+            if [ "$n" -ne 4 ] && [ "$n" -ne 5 ]; then
               echo "::error::checksums.txt is missing viewer entries — has build-epnd published since this change?"
               exit 1
             fi
@@ -123,7 +135,7 @@ jobs:
           # and public/ is what `output: export` copies verbatim into out/ — so
           # the viewer lands at /world/viewer/ with no route to declare.
           cp "$tmp/world-viewer.html" "$dest/index.html"
-          cp "$tmp/geodata.js" "$dest/geodata.js"
+          if [ "$geo" = 1 ]; then cp "$tmp/geodata.js" "$dest/geodata.js"; fi
           cp "$tmp/epn.wasm" "$tmp/wasm_exec.js" "$tmp/epn-shell.js" "$dest/"
           # -- AND SOMEWHERE FOR IT TO KNOCK ----------------------------
           #
