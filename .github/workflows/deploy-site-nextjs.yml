@@ -104,7 +104,7 @@ jobs:
           dest="$GITHUB_WORKSPACE/public/world/viewer"
           mkdir -p "$dest"
           tmp=$(mktemp -d)
-          for f in epn.wasm wasm_exec.js epn-shell.js world-viewer.html checksums.txt; do
+          for f in epn.wasm wasm_exec.js epn-shell.js geodata.js world-viewer.html checksums.txt; do
             curl -fsSL --retry 3 --retry-delay 5 -o "$tmp/$f" "$base/$f"
           done
           # VERIFY BEFORE SERVING. These arrive over the network now rather than
@@ -113,8 +113,8 @@ jobs:
           # to every reader. grep the four lines we care about; checksums.txt
           # also covers the binaries, which are not here.
           ( cd "$tmp"
-            grep -E ' (epn\.wasm|wasm_exec\.js|epn-shell\.js|world-viewer\.html)$' checksums.txt > viewer.sums
-            if [ "$(wc -l < viewer.sums)" -ne 4 ]; then
+            grep -E ' (epn\.wasm|wasm_exec\.js|epn-shell\.js|geodata\.js|world-viewer\.html)$' checksums.txt > viewer.sums
+            if [ "$(wc -l < viewer.sums)" -ne 5 ]; then
               echo "::error::checksums.txt is missing viewer entries — has build-epnd published since this change?"
               exit 1
             fi
@@ -123,6 +123,7 @@ jobs:
           # and public/ is what `output: export` copies verbatim into out/ — so
           # the viewer lands at /world/viewer/ with no route to declare.
           cp "$tmp/world-viewer.html" "$dest/index.html"
+          cp "$tmp/geodata.js" "$dest/geodata.js"
           cp "$tmp/epn.wasm" "$tmp/wasm_exec.js" "$tmp/epn-shell.js" "$dest/"
           # -- AND SOMEWHERE FOR IT TO KNOCK ----------------------------
           #
