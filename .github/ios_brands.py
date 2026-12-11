@@ -57,7 +57,16 @@ def main():
     for b in brands:
         if only and b != only:
             continue
-        rebuild, fingerprint, parts = plan(b, now)
+        try:
+            rebuild, fingerprint, parts = plan(b, now)
+        except subprocess.CalledProcessError:
+            # One brand whose contract is broken (elastic: its app-icon file is
+            # missing) must not stop every other iOS brand from building. A run
+            # asked for that brand alone still fails.
+            if only:
+                raise
+            print(f"::error::{b}: build plan failed (contract problem); skipped this run")
+            continue
         prints[b] = {"fingerprint": fingerprint, "parts": parts}
         if forced or rebuild:
             todo.append(b)
