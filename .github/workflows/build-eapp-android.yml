@@ -264,8 +264,13 @@ jobs:
             [armeabi-v7a]=epnd-android-armeabi-v7a
             [x86_64]=epnd-android-x86_64
           )
+          # THE MODE IS PER BRAND, AT BUILD TIME (APP_GRAM_IDENTITY_HANDOFF_2026-12-12):
+          # the Identity app's lite gram holds the person key; every other store app's is identity-less.
+          suffix=-identity-less
+          [ "${{ inputs.brand_id }}" = identity ] && suffix=""
+          echo "in-app gram mode: ${suffix:+identity-less}${suffix:-identity-holder}"
           for abi in "${!ABIS[@]}"; do
-            asset="${ABIS[$abi]}"
+            asset="${ABIS[$abi]}$suffix"
             dest="android/app/src/main/jniLibs/$abi"
             mkdir -p "$dest"
             echo "→ fetching $asset → $dest/libepnd.so"

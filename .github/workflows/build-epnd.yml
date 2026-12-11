@@ -289,6 +289,13 @@ jobs:
           fi
           go build -trimpath -ldflags "-s -w $LDX -X epn.io/daemon/internal/cmd.Version=$SHA" \
             -o "dist/${{ matrix.out }}" ./cmd/epnd
+          if [ "$GOOS" = android ]; then
+            # The identity-less variant (docs/dev/APP_GRAM_IDENTITY_HANDOFF_2026-12-12.md, R4):
+            # the lite gram of every store app except the Identity app. Same source; the
+            # mode is a build flag and the app picks the file by brand.
+            go build -trimpath -ldflags "-s -w $LDX -X epn.io/daemon/internal/cmd.Version=$SHA -X epn.io/daemon/internal/identity.appMode=identity-less" \
+              -o "dist/${{ matrix.out }}-identity-less" ./cmd/epnd
+          fi
           ls -la dist
       - uses: actions/upload-artifact@v4
         with:
@@ -399,7 +406,7 @@ jobs:
           git -C epn-daemon log --format=%H -n 500 > epn-daemon/dist/epnd-commits.txt
           cd epn-daemon/dist
           for f in epnd-windows-amd64.exe epnd-linux-amd64 epnd-linux-arm64 epnd-darwin-amd64 epnd-darwin-arm64 \
-                   epnd-android-arm64-v8a epnd-android-armeabi-v7a epnd-android-x86_64 \
+                   epnd-android-arm64-v8a epnd-android-armeabi-v7a epnd-android-x86_64 epnd-android-arm64-v8a-identity-less epnd-android-armeabi-v7a-identity-less epnd-android-x86_64-identity-less \
                    epn.wasm wasm_exec.js epn-shell.js geodata.js world-viewer.html; do
             [ -s "$f" ] || { echo "::error::$f is missing from the build"; exit 1; }
           done
@@ -430,7 +437,7 @@ jobs:
           rm -f ../upload-failed.txt
           # Everything but the checksums and the commit list, four at a time.
           printf '%s\n' epnd-windows-amd64.exe epnd-linux-amd64 epnd-linux-arm64 epnd-darwin-amd64 epnd-darwin-arm64 \
-            epnd-android-arm64-v8a epnd-android-armeabi-v7a epnd-android-x86_64 \
+            epnd-android-arm64-v8a epnd-android-armeabi-v7a epnd-android-x86_64 epnd-android-arm64-v8a-identity-less epnd-android-armeabi-v7a-identity-less epnd-android-x86_64-identity-less \
             install.sh install.ps1 report-bootstrap-status.sh epnd-autoupdate.sh epnd-autoupdate.ps1 \
             epn.wasm wasm_exec.js epn-shell.js geodata.js world-viewer.html \
             | xargs -P 4 -I{} bash -c 'up "$1"' _ {}
