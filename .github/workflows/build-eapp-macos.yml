@@ -247,6 +247,10 @@ jobs:
 
       - name: Update CocoaPods Specs and Install Pods
         run: |
+          # The Podfile says macOS 10.15, but passkeys_darwin needs 12.0, so pod
+          # install refused to resolve (macOS run 911). The app's floor is 12.0
+          # (see the deployment target step below); the Podfile says so too.
+          sed -i '' "s/^platform :osx, '10.15'/platform :osx, '12.0'/" macos/Podfile
           pod repo update
           cd macos
           pod install --repo-update
