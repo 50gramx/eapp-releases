@@ -296,14 +296,23 @@ jobs:
           set -euo pipefail
           cd ios/epnd_ios/ios
           base=https://github.com/50gramx/eapp-releases/releases/download/epnd-latest
-          for f in libepnd-ios-arm64.sha256 libepnd-ios-arm64.a libepnd-ios-arm64.version; do
+          # THE MODE IS PER BRAND, AT BUILD TIME (APP_GRAM_IDENTITY_HANDOFF_2026-12-12.md):
+          # the Identity app's gram holds the person key (identity-holder); every
+          # other store app's gram is identity-less and acts only on a handoff delegation.
+          if [ "$BRAND_ID" = identity ]; then
+            stem=libepnd-ios-arm64; mode=identity-holder
+          else
+            stem=libepnd-ios-arm64-identity-less; mode=identity-less
+          fi
+          for f in "$stem.sha256" "$stem.a" "$stem.version"; do
             curl -fsSL --retry 4 -o "$f" "$base/$f"
           done
-          shasum -a 256 -c libepnd-ios-arm64.sha256
-          mv libepnd-ios-arm64.a libepnd.a
-          mv libepnd-ios-arm64.version EPND_VERSION
-          rm libepnd-ios-arm64.sha256
-          echo "in-app gram: $(cat EPND_VERSION), $(du -h libepnd.a | cut -f1)"
+          shasum -a 256 -c "$stem.sha256"
+          mv "$stem.a" libepnd.a
+          mv "$stem.version" EPND_VERSION
+          rm "$stem.sha256"
+          echo "in-app gram: $(cat EPND_VERSION), mode $mode, $(du -h libepnd.a | cut -f1)"
+          echo "$mode" > EPND_MODE
 
       # Pods cached by lockfile, and the spec repo refreshed only when the
       # install needs it: `--repo-update` on every run was most of 4 min 19 s.

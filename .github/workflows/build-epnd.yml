@@ -554,12 +554,18 @@ jobs:
           FLAGS="-isysroot $SDK -arch arm64 -miphoneos-version-min=15.0"
           mkdir -p dist
           CGO_ENABLED=1 GOOS=ios GOARCH=arm64 CC="$CC_IOS" CGO_CFLAGS="$FLAGS" CGO_LDFLAGS="$FLAGS"             go build -trimpath -buildmode=c-archive -ldflags "-s -w -X epn.io/daemon/internal/cmd.Version=${{ needs.check.outputs.sha }}" -o dist/libepnd-ios-arm64.a ./cmd/epnd-ios
+          # The identity-less variant (docs/dev/APP_GRAM_IDENTITY_HANDOFF_2026-12-12.md,
+          # R4): the in-app gram of every store app except the Identity app. The mode
+          # is a build flag; it holds no person key. Same source, same commit.
+          CGO_ENABLED=1 GOOS=ios GOARCH=arm64 CC="$CC_IOS" CGO_CFLAGS="$FLAGS" CGO_LDFLAGS="$FLAGS"             go build -trimpath -buildmode=c-archive             -ldflags "-s -w -X epn.io/daemon/internal/cmd.Version=${{ needs.check.outputs.sha }} -X epn.io/daemon/internal/identity.appMode=identity-less"             -o dist/libepnd-ios-arm64-identity-less.a ./cmd/epnd-ios
           cd dist
           echo "epnd $(git -C .. rev-parse --short HEAD)" > libepnd-ios-arm64.version
+          echo "epnd $(git -C .. rev-parse --short HEAD) identity-less" > libepnd-ios-arm64-identity-less.version
           # The .sha256 is uploaded last: an app build that finds it finds the
           # library it names already in place.
           shasum -a 256 libepnd-ios-arm64.a libepnd-ios-arm64.version > libepnd-ios-arm64.sha256
-          cat libepnd-ios-arm64.sha256
+          shasum -a 256 libepnd-ios-arm64-identity-less.a libepnd-ios-arm64-identity-less.version > libepnd-ios-arm64-identity-less.sha256
+          cat libepnd-ios-arm64.sha256 libepnd-ios-arm64-identity-less.sha256
           ls -la
 
       - name: Publish to epnd-latest
@@ -583,7 +589,7 @@ jobs:
               exit 0
             fi
           fi
-          for f in libepnd-ios-arm64.a libepnd-ios-arm64.version libepnd-ios-arm64.sha256; do
+          for f in libepnd-ios-arm64.a libepnd-ios-arm64.version libepnd-ios-arm64-identity-less.a libepnd-ios-arm64-identity-less.version libepnd-ios-arm64-identity-less.sha256 libepnd-ios-arm64.sha256; do
             ok=0
             for attempt in 1 2 3 4 5; do
               if gh release upload epnd-latest "$f" --repo "$GITHUB_REPOSITORY" --clobber; then ok=1; break; fi
