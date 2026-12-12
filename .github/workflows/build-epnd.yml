@@ -19,6 +19,14 @@ on:
     # or dropped entirely (documented GitHub Actions behavior). 7/22/37/52
     # still gives a ~15-min cadence without competing for that exact slot.
     - cron: '7,22,37,52 * * * *'
+  # GITHUB DROPS THIS REPO'S SCHEDULES. On 12 Dec the cron above last fired at
+  # 10:36 UTC and not again for six hours, and epn-daemon's push trigger was
+  # retired (e5373d24), so no gram build shipped at all. Aggregate founder nodes
+  # runs on every bootstrap heartbeat push (~8 an hour) and never misses; each
+  # of its completions polls epn-daemon here. The check is one API call.
+  workflow_run:
+    workflows: ['Aggregate founder nodes']
+    types: [completed]
   workflow_dispatch:
     inputs:
       cascade_app_builds:
@@ -116,6 +124,13 @@ jobs:
             # site publish in progress. The marker stays where it is, so the
             # next code change is compared from the last real build.
             echo "only docs changed since ${last%% *}; nothing to build"
+            echo "should_build=false" >> "$GITHUB_OUTPUT"
+          elif [ "${{ github.event_name }}" != "workflow_dispatch" ] &&                [ "$(gh api "repos/${{ github.repository }}/actions/workflows/build-epnd.yml/runs?status=in_progress" --jq "[.workflow_runs[] | select(.id < ${{ github.run_id }})] | length" 2>/dev/null || echo 0)" != "0" ]; then
+            # AN OLDER BUILD IS ALREADY RUNNING. Heartbeat pushes arrive four at
+            # a time; each would otherwise start the same build. The marker only
+            # moves when that build publishes, so the next poll picks up any
+            # newer SHA.
+            echo "an older build-epnd run is in progress; it ships first"
             echo "should_build=false" >> "$GITHUB_OUTPUT"
           else
             echo "should_build=true" >> "$GITHUB_OUTPUT"
