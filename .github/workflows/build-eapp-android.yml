@@ -591,10 +591,11 @@ jobs:
         run: |
           set -euo pipefail
           for which in A B; do
-            args=()
-            while IFS= read -r line; do [ -n "$line" ] && args+=("--dart-define=$line"); done < "$RUNNER_TEMP/defines-$which.txt"
+            # The target build: no brand defines. The brand comes from its native
+            # id at run time (BrandConfig.adoptNativeIdentity), so the compiled
+            # Dart is the same for every brand. Only the applicationId differs.
             export ANDROID_APPLICATION_ID="$(cat "$RUNNER_TEMP/appid-$which.txt")"
-            flutter build apk --release "${args[@]}"
+            flutter build apk --release
             cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/app-$which.apk"
             python3 .releases/.github/scripts/apk_hashes.py "$RUNNER_TEMP/app-$which.apk" "$RUNNER_TEMP/hash-$which.txt"
           done
