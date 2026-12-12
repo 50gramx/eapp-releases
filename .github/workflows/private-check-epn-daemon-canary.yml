@@ -1,0 +1,109 @@
+name: Private check - epn-daemon sign-in canary
+
+# Moved here from epn-daemon/.github/workflows/sign-in-canary.yml (dispatch-only since
+# 32e8eb2, blocked on PROTOBUF_TOKEN). Runs when epn-daemon main or epn-operators-private
+# main moves (polled by SHA with CI_READ_TOKEN), and every day at 03:37 UTC regardless.
+# Marker: ci-state/epn-daemon-canary.txt holds "<daemon sha> <operators sha> <result>".
+# Logs are kept to verdicts and file:line references by .github/scripts/quiet-run.sh.
+
+on:
+  schedule:
+    - cron: '23,53 * * * *'
+    - cron: '37 3 * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: private-check-epn-daemon-canary
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      daemon_sha: ${{ steps.latest.outputs.daemon_sha }}
+      operators_sha: ${{ steps.latest.outputs.operators_sha }}
+      should_run: ${{ steps.compare.outputs.should_run }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get latest main SHAs (epn-daemon and epn-operators-private)
+        id: latest
+        env:
+          GH_TOKEN: ${{ secrets.CI_READ_TOKEN }}
+        run: |
+          echo "daemon_sha=$(gh api repos/50gramx/epn-daemon/commits/main --jq .sha)" >> "$GITHUB_OUTPUT"
+          echo "operators_sha=$(gh api repos/50gramx/epn-operators-private/commits/main --jq .sha)" >> "$GITHUB_OUTPUT"
+      - name: Decide whether the canary must run
+        id: compare
+        run: |
+          want="${{ steps.latest.outputs.daemon_sha }} ${{ steps.latest.outputs.operators_sha }}"
+          last=$(cut -d' ' -f1,2 ci-state/epn-daemon-canary.txt 2>/dev/null || echo "")
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "${{ github.event.schedule }}" = "37 3 * * *" ] || [ "$last" != "$want" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  canary:
+    needs: check
+    if: needs.check.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    env:
+      GOPRIVATE: 'github.com/50gramx/*,epn.io/*'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout epn-daemon at the new SHA (private, read-only token)
+        uses: actions/checkout@v4
+        with:
+          repository: 50gramx/epn-daemon
+          token: ${{ secrets.CI_READ_TOKEN }}
+          ref: ${{ needs.check.outputs.daemon_sha }}
+          path: epn-daemon
+      - name: Checkout the identity operator (private, read-only token)
+        uses: actions/checkout@v4
+        with:
+          repository: 50gramx/epn-operators-private
+          token: ${{ secrets.CI_READ_TOKEN }}
+          ref: ${{ needs.check.outputs.operators_sha }}
+          path: operators-private
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: epn-daemon/go.mod
+      - name: Configure git for private Go deps
+        run: git config --global url."https://${{ secrets.CI_READ_TOKEN }}@github.com/".insteadOf "https://github.com/"
+      - name: Build the identity operator's wasm
+        working-directory: operators-private
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/quiet-run.sh" "wasm build" bash tools/build_wasm.sh operators/identity/v1
+      - name: Run the sign-in canary
+        working-directory: epn-daemon
+        env:
+          EPN_IDENTITY_WASM: ${{ github.workspace }}/operators-private/operators/identity/v1/main.wasm
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/quiet-run.sh" "sign-in canary" go test -count=1 -run TestSignInCanary -v ./internal/identity/oidcroutes
+
+  record:
+    needs: [check, canary]
+    if: always() && needs.check.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record the SHAs so the poll does not repeat them
+        env:
+          DAEMON: ${{ needs.check.outputs.daemon_sha }}
+          OPS: ${{ needs.check.outputs.operators_sha }}
+          RESULT: ${{ needs.canary.result }}
+        run: |
+          set -uo pipefail
+          mkdir -p ci-state
+          echo "$DAEMON $OPS $RESULT" > ci-state/epn-daemon-canary.txt
+          git config user.name "ci-state bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ci-state
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -qm "ci-state: sign-in canary ${DAEMON:0:8} ${RESULT}"
+          for i in 1 2 3; do
+            git pull -q --rebase origin main && git push -q origin HEAD:main && exit 0
+            sleep 5
+          done
+          exit 1

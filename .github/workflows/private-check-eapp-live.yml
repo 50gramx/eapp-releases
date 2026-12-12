@@ -1,0 +1,115 @@
+name: Private check - eapp-live validate
+
+# Moved here from eapp-live/.github/workflows/validate.yml (dispatch-only since a1c06cc,
+# blocked on PROTOBUF_TOKEN). This repo is public, so runs are free; the private repo
+# needs no secret and no trigger. The check polls eapp-live main by SHA with CI_READ_TOKEN
+# (the same read token build-eapp-web uses) and validates each new SHA exactly once.
+# Marker: ci-state/eapp-live.txt holds "<sha> <result>". Logs are kept to verdicts and
+# file:line references by .github/scripts/quiet-run.sh.
+
+on:
+  schedule:
+    - cron: '13,43 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: private-check-eapp-live
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.latest.outputs.sha }}
+      should_run: ${{ steps.compare.outputs.should_run }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get latest eapp-live main SHA
+        id: latest
+        env:
+          GH_TOKEN: ${{ secrets.CI_READ_TOKEN }}
+        run: echo "sha=$(gh api repos/50gramx/eapp-live/commits/main --jq .sha)" >> "$GITHUB_OUTPUT"
+      - name: Decide whether this SHA is new
+        id: compare
+        run: |
+          last=$(cut -d' ' -f1 ci-state/eapp-live.txt 2>/dev/null || echo "")
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$last" != "${{ steps.latest.outputs.sha }}" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  validate:
+    needs: check
+    if: needs.check.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    env:
+      GOPRIVATE: 'github.com/50gramx/*,epn.io/*'
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout eapp-live at the new SHA (private, read-only token)
+        uses: actions/checkout@v4
+        with:
+          repository: 50gramx/eapp-live
+          token: ${{ secrets.CI_READ_TOKEN }}
+          ref: ${{ needs.check.outputs.sha }}
+          path: eapp-live
+      - name: Checkout the public contracts (registry copy)
+        uses: actions/checkout@v4
+        with:
+          repository: 50gramx/eapp-interaction-contracts
+          token: ${{ secrets.CI_READ_TOKEN }}
+          path: eapp-live/.ci/eapp-interaction-contracts
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.3'
+          channel: stable
+          cache: true
+      - name: Configure git for private dependencies
+        run: git config --global url."https://${{ secrets.CI_READ_TOKEN }}@github.com/".insteadOf "https://github.com/"
+      - name: Get dependencies
+        working-directory: eapp-live
+        run: flutter pub get
+      - name: Registry copy must be the projection of the handler registry
+        working-directory: eapp-live
+        run: node tool/ci/platform_handlers_projection.mjs --source assets/platform_handlers.json --check .ci/eapp-interaction-contracts/tools/platform_handlers.json
+      - name: CI helper scripts parse
+        working-directory: eapp-live
+        run: |
+          node --check tool/ci/resolve_contract_delivery.mjs
+          node --check tool/ci/write_release_metadata.mjs
+          node --check tool/ci/write_dependency_manifest.mjs
+      - name: Analyze
+        working-directory: eapp-live
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/quiet-run.sh" "analyze" flutter analyze
+      - name: Test
+        working-directory: eapp-live
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/quiet-run.sh" "test" flutter test
+
+  record:
+    needs: [check, validate]
+    if: always() && needs.check.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record the validated SHA so the poll does not repeat it
+        env:
+          SHA: ${{ needs.check.outputs.sha }}
+          RESULT: ${{ needs.validate.result }}
+        run: |
+          set -uo pipefail
+          mkdir -p ci-state
+          echo "$SHA $RESULT" > ci-state/eapp-live.txt
+          git config user.name "ci-state bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ci-state
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -qm "ci-state: eapp-live ${SHA:0:8} validate ${RESULT}"
+          for i in 1 2 3; do
+            git pull -q --rebase origin main && git push -q origin HEAD:main && exit 0
+            sleep 5
+          done
+          exit 1

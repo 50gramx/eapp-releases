@@ -1,0 +1,97 @@
+name: Private check - eapp-flow-bob tests
+
+# Moved here from eapp-flow-bob (its tests had no automatic run). The flow-bob release
+# (tarball of the private repo) stays in that repo as a manual workflow: publishing its
+# source from a public repo would leak it. This check polls eapp-flow-bob main by SHA with
+# CI_READ_TOKEN and tests each new SHA once. Marker: ci-state/flow-bob.txt "<sha> <result>".
+# Logs are kept to verdicts and file:line references by .github/scripts/quiet-run.sh.
+
+on:
+  schedule:
+    - cron: '19,49 * * * *'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: private-check-flow-bob
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.latest.outputs.sha }}
+      should_run: ${{ steps.compare.outputs.should_run }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get latest eapp-flow-bob main SHA
+        id: latest
+        env:
+          GH_TOKEN: ${{ secrets.CI_READ_TOKEN }}
+        run: echo "sha=$(gh api repos/50gramx/eapp-flow-bob/commits/main --jq .sha)" >> "$GITHUB_OUTPUT"
+      - name: Decide whether this SHA is new
+        id: compare
+        run: |
+          last=$(cut -d' ' -f1 ci-state/flow-bob.txt 2>/dev/null || echo "")
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "$last" != "${{ steps.latest.outputs.sha }}" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+          fi
+
+  test:
+    needs: check
+    if: needs.check.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Checkout eapp-flow-bob at the new SHA (private, read-only token)
+        uses: actions/checkout@v4
+        with:
+          repository: 50gramx/eapp-flow-bob
+          token: ${{ secrets.CI_READ_TOKEN }}
+          ref: ${{ needs.check.outputs.sha }}
+          path: eapp-flow-bob
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.3'
+          channel: stable
+          cache: true
+      - name: Configure git for private dependencies
+        run: git config --global url."https://${{ secrets.CI_READ_TOKEN }}@github.com/".insteadOf "https://github.com/"
+      - name: Get dependencies
+        working-directory: eapp-flow-bob
+        run: flutter pub get
+      - name: Analyze
+        working-directory: eapp-flow-bob
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/quiet-run.sh" "analyze" flutter analyze
+      - name: Test
+        working-directory: eapp-flow-bob
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/quiet-run.sh" "test" flutter test
+
+  record:
+    needs: [check, test]
+    if: always() && needs.check.outputs.should_run == 'true'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record the validated SHA so the poll does not repeat it
+        env:
+          SHA: ${{ needs.check.outputs.sha }}
+          RESULT: ${{ needs.test.result }}
+        run: |
+          set -uo pipefail
+          mkdir -p ci-state
+          echo "$SHA $RESULT" > ci-state/flow-bob.txt
+          git config user.name "ci-state bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ci-state
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -qm "ci-state: flow-bob ${SHA:0:8} test ${RESULT}"
+          for i in 1 2 3; do
+            git pull -q --rebase origin main && git push -q origin HEAD:main && exit 0
+            sleep 5
+          done
+          exit 1
