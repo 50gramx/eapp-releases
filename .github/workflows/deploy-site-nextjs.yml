@@ -47,7 +47,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # Polls the site repo's main by SHA (CI_READ_TOKEN, as build-eapp-web does). A site push builds
+  # Polls the site repo's main by SHA (SITE_DISPATCH_TOKEN, the token this workflow already checks the site out with). A site push builds
   # here even when no data refresh follows. ci-state/site.txt holds the last SHA recorded.
   site_check:
     runs-on: ubuntu-latest
@@ -59,12 +59,12 @@ jobs:
       - name: Get the site repo's main SHA
         id: latest
         env:
-          GH_TOKEN: ${{ secrets.CI_READ_TOKEN }}
+          GH_TOKEN: ${{ secrets.SITE_DISPATCH_TOKEN }}
         run: |
           set -euo pipefail
           sha=$(gh api repos/50gramx/eapp-nextjs-implementation-firebase/commits/main --jq .sha 2>/dev/null) || sha=""
           if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
-            echo "::error title=Founder action::CI_READ_TOKEN cannot read 50gramx/eapp-nextjs-implementation-firebase (no SHA returned)."
+            echo "::error title=Founder action::SITE_DISPATCH_TOKEN cannot read 50gramx/eapp-nextjs-implementation-firebase (no SHA returned)."
             exit 1
           fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
