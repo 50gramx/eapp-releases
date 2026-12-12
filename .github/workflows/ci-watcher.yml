@@ -1,0 +1,92 @@
+name: CI watcher
+
+# WHY THIS EXISTS (12 Dec 2026)
+#
+# Every build and check in this repo used to start from a GitHub schedule, and
+# GitHub drops this repo's schedules: build-epnd's cron fired at 10:36 UTC and
+# then not once in six hours; the private checks' crons never fired at all. The
+# only thing still starting builds was "Aggregate founder nodes" finishing,
+# which made a gram build depend on a data refresh. That is the wrong cause.
+#
+# This watcher is the cause instead: one job that stays up for ~5h40m, looks at
+# each private repo's main every two minutes, and starts the matching workflow
+# the moment a new commit lands. Before it ends it starts its own successor
+# (workflow_dispatch with GITHUB_TOKEN is allowed to start runs). The hourly
+# schedule only restarts the chain if it ever breaks. Public repo: free minutes.
+#
+# It starts nothing a marker already covers: each target keeps its own marker
+# (epnd-last-built.txt, ci-state/*.txt) and its own SHA comparison, so a
+# dispatch here is never a forced rebuild. It never starts the web app deploy
+# (build-eapp-web follows eapp-live by fingerprint on its own).
+
+on:
+  schedule:
+    - cron: '41 * * * *'
+  workflow_dispatch:
+  # A change to this file starts it, so a fix never waits on the schedule.
+  push:
+    branches: [main]
+    paths: ['.github/workflows/ci-watcher.yml']
+
+permissions:
+  contents: read
+  actions: write
+
+concurrency:
+  group: ci-watcher
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Watch private repos and start their builds
+        env:
+          READ: ${{ secrets.CI_READ_TOKEN }}
+          SITE_READ: ${{ secrets.SITE_DISPATCH_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          sha_of() { GH_TOKEN="$2" gh api "repos/50gramx/$1/commits/main" --jq .sha 2>/dev/null || true; }
+          busy() {
+            local n
+            n=$(gh api "repos/$REPO/actions/workflows/$1/runs?per_page=20" \
+              --jq '[.workflow_runs[] | select(.status=="queued" or .status=="in_progress" or .status=="waiting" or .status=="pending")] | length' 2>/dev/null || echo 1)
+            [ "$n" != "0" ]
+          }
+          marker() { git show "FETCH_HEAD:$1" 2>/dev/null | head -1 | cut -d' ' -f"$2"; }
+          declare -A started
+          start() { # workflow, key it is started for
+            local wf=$1 key=$2
+            [ "${started[$wf]:-}" = "$key" ] && return 0
+            busy "$wf" && return 0
+            if gh workflow run "$wf" --repo "$REPO" --ref main >/dev/null 2>&1; then
+              started[$wf]=$key
+              echo "$(date -u +%H:%M) started $wf for ${key:0:12}"
+            fi
+          }
+          end=$(( $(date +%s) + 340*60 ))
+          while [ "$(date +%s)" -lt "$end" ]; do
+            git fetch -q --depth=1 origin main 2>/dev/null || true
+            d=$(sha_of epn-daemon "$READ")
+            if [ -n "$d" ]; then
+              [ "$d" != "$(marker epnd-last-built.txt 1)" ] && start build-epnd.yml "$d"
+              o=$(sha_of epn-operators-private "$READ")
+              if [ -n "$o" ] && [ "$d $o" != "$(marker ci-state/epn-daemon-canary.txt 1-2)" ]; then
+                start private-check-epn-daemon-canary.yml "$d$o"
+              fi
+            fi
+            l=$(sha_of eapp-live "$READ")
+            [ -n "$l" ] && [ "$l" != "$(marker ci-state/eapp-live.txt 1)" ] && start private-check-eapp-live.yml "$l"
+            f=$(sha_of eapp-flow-bob "$READ")
+            [ -n "$f" ] && [ "$f" != "$(marker ci-state/flow-bob.txt 1)" ] && start private-check-flow-bob.yml "$f"
+            s=$(sha_of eapp-nextjs-implementation-firebase "$SITE_READ")
+            [ -n "$s" ] && [ "$s" != "$(marker ci-state/site.txt 1)" ] && start deploy-site-nextjs.yml "$s"
+            sleep 120
+          done
+          gh workflow run ci-watcher.yml --repo "$REPO" --ref main && echo "successor started"
