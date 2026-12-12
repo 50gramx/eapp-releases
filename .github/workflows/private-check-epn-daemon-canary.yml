@@ -33,21 +33,29 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.CI_READ_TOKEN }}
         run: |
-          set -euo pipefail
-          # A lookup that is refused (for example CI_READ_TOKEN without access to the repo)
-          # must stop here with one message; a JSON error must never reach the outputs.
-          for pair in "daemon_sha:epn-daemon" "operators_sha:epn-operators-private"; do
-            key=${pair%%:*}; repo=${pair#*:}
-            sha=$(gh api "repos/50gramx/$repo/commits/main" --jq .sha 2>/dev/null) || sha=""
-            if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
-              echo "::error title=Founder action::CI_READ_TOKEN cannot read 50gramx/$repo (no SHA returned). Grant the token read access to that repo."
-              exit 1
-            fi
-            echo "$key=$sha" >> "$GITHUB_OUTPUT"
-          done
+          set -uo pipefail
+          daemon=$(gh api repos/50gramx/epn-daemon/commits/main --jq .sha 2>/dev/null) || daemon=""
+          if ! [[ "$daemon" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=Founder action::CI_READ_TOKEN cannot read 50gramx/epn-daemon (no SHA returned)."
+            exit 1
+          fi
+          ops=$(gh api repos/50gramx/epn-operators-private/commits/main --jq .sha 2>/dev/null) || ops=""
+          echo "daemon_sha=$daemon" >> "$GITHUB_OUTPUT"
+          if ! [[ "$ops" =~ ^[0-9a-f]{40}$ ]]; then
+            # Access to the identity operator is the founder's grant. Until it exists the canary
+            # skips with this one annotation; it does not fail every poll.
+            echo "::warning title=Sign-in canary skipped::CI_READ_TOKEN cannot read 50gramx/epn-operators-private. Founder action: grant the token read access to that repo. The canary runs again on the next poll after that."
+            echo "access=false" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          echo "operators_sha=$ops" >> "$GITHUB_OUTPUT"
+          echo "access=true" >> "$GITHUB_OUTPUT"
       - name: Decide whether the canary must run
         id: compare
         run: |
+          if [ "${{ steps.latest.outputs.access }}" != "true" ]; then
+            echo "should_run=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
           want="${{ steps.latest.outputs.daemon_sha }} ${{ steps.latest.outputs.operators_sha }}"
           last=$(cut -d' ' -f1,2 ci-state/epn-daemon-canary.txt 2>/dev/null || echo "")
           if [ "${{ github.event_name }}" = "workflow_dispatch" ] || [ "${{ github.event.schedule }}" = "37 3 * * *" ] || [ "$last" != "$want" ]; then
