@@ -7,12 +7,17 @@
 # marker check. Before this gate, the dispatcher sent every pair every day
 # and each run then queued, checked out and skipped. Now a pair is
 # dispatched only when build-plan says `build` (nobody built this fingerprint
-# for this channel) or `promote` / has promotions (another due channel needs
-# this build copied to it). Anything else is `skip` and is not dispatched.
+# for this channel) or has promotions to another due channel. A `skip` with
+# no promotions is not dispatched.
 #
 # Nothing is recorded by the dispatcher. The build workflows write
 # data/last-built markers only on success, so a failed build is retried by
 # the next day's dispatch and a successful one is not.
+#
+# A gate error (build-plan exits non-zero) does not stop the loop. That pair
+# is dispatched exactly as before this gate existed, and its build workflow's
+# own check reports the real error. A failed `gh workflow run` is counted, and
+# the script fails at the end only if a dispatch failed.
 #
 # Inputs (environment): CHANNEL, ALSO (comma list), PAIRS_FILE (lines
 # "brand platform"), EAPP_DIR, CONTRACTS_DIR, EAPP_SHA, CONTRACTS_SHA,
@@ -32,6 +37,9 @@ LEGACY="$EAPP_SHA $CONTRACTS_SHA $EPND_STATE"
 
 dispatched=0
 skipped=0
+gate_errors=0
+failed=0
+
 summary() {
   if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
     printf '%s\n' "$*" >> "$GITHUB_STEP_SUMMARY"
@@ -41,28 +49,35 @@ summary() {
 
 # plan BRAND PLATFORM CHANNEL ALSO -> sets ACTION and ANY
 plan() {
-  local out extra=()
+  local out err extra=()
   out=$(mktemp)
+  err=$(mktemp)
   # Web never promotes (its own check skips what is built); same as its check job.
   if [ "$2" = web ]; then extra=(--promotable false); fi
-  GITHUB_OUTPUT="$out" node .github/scripts/build-plan.mjs \
+  if GITHUB_OUTPUT="$out" node .github/scripts/build-plan.mjs \
     --brand "$1" --platform "$2" --channel "$3" --also "$4" \
     --eapp "$EAPP_DIR" --contracts "$CONTRACTS_DIR" \
     --workflow ".github/workflows/build-eapp-$2.yml" \
     --epnd-state "$EPND_STATE" --legacy "$LEGACY" \
-    ${extra[@]+"${extra[@]}"} >/dev/null
-  ACTION=$(sed -n 's/^action=//p' "$out")
-  ANY=$(sed -n 's/^any_promotions=//p' "$out")
-  rm -f "$out"
+    ${extra[@]+"${extra[@]}"} >/dev/null 2>"$err"; then
+    ACTION=$(sed -n 's/^action=//p' "$out")
+    ANY=$(sed -n 's/^any_promotions=//p' "$out")
+  else
+    gate_errors=$((gate_errors + 1))
+    echo "gate error for $1/$2/$3, dispatching as before: $(head -c 200 "$err" | tr '\n' ' ')"
+    ACTION=error
+    ANY=true
+  fi
+  rm -f "$out" "$err"
 }
 
 dispatch() { # BRAND PLATFORM CHANNEL ALSO
   local wf="build-eapp-$2.yml"
   echo "-> $wf brand_id=$1 channel=$3 also=${4:-none} (action=$ACTION any_promotions=$ANY)"
   if [ "$2" = web ]; then
-    gh workflow run "$wf" -f brand_id="$1" -f release_channel="$3"
+    gh workflow run "$wf" -f brand_id="$1" -f release_channel="$3" || failed=$((failed + 1))
   else
-    gh workflow run "$wf" -f brand_id="$1" -f release_channel="$3" -f also_channels="$4"
+    gh workflow run "$wf" -f brand_id="$1" -f release_channel="$3" -f also_channels="$4" || failed=$((failed + 1))
   fi
   dispatched=$((dispatched + 1))
 }
@@ -73,7 +88,11 @@ while read -r brand platform; do
     # Web is dispatched per due channel (as before); each channel is gated on its own.
     for ch in $CHANNEL $ALSO_LIST; do
       plan "$brand" web "$ch" ""
-      if [ "$ACTION" = build ]; then dispatch "$brand" web "$ch" ""; else skipped=$((skipped + 1)); fi
+      if [ "$ACTION" = build ] || [ "$ACTION" = error ]; then
+        dispatch "$brand" web "$ch" ""
+      else
+        skipped=$((skipped + 1))
+      fi
     done
     continue
   fi
@@ -88,3 +107,6 @@ done < "$PAIRS_FILE"
 summary "### Cadence gate ($CHANNEL${ALSO:+, also $ALSO})"
 summary "- dispatched: $dispatched"
 summary "- skipped (fingerprint unchanged, nothing to promote): $skipped"
+summary "- gate errors (dispatched as before): $gate_errors"
+summary "- dispatch errors: $failed"
+[ "$failed" -eq 0 ]
