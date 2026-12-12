@@ -608,6 +608,47 @@ jobs:
           if [ -n "$libA" ] && [ "$libA" = "$libB" ]; then echo "libapp.so (compiled Dart, every ABI): IDENTICAL"; else echo "libapp.so (compiled Dart, every ABI): DIFFERENT"; fi
           if diff <(grep -v 'libapp.so$' "$A") <(grep -v 'libapp.so$' "$B") > /dev/null; then echo "flutter_assets: IDENTICAL"; else echo "flutter_assets: DIFFERENT in:"; diff <(grep -v 'libapp.so$' "$A" | sed 's/^[0-9a-f]*  //') <(grep -v 'libapp.so$' "$B" | sed 's/^[0-9a-f]*  //') | grep '^[<>]' | sed 's/^/  /' | head -40; fi
 
+      # The expected native identity of each brand, for the emulator launch check.
+      - name: Determinism - expected identities for the launch check
+        run: |
+          set -euo pipefail
+          {
+            echo "BRAND_A=${{ inputs.brand_id }}"
+            echo "BRAND_B=${{ inputs.determinism_brand }}"
+            echo "APK_A=$RUNNER_TEMP/app-A.apk"
+            echo "APK_B=$RUNNER_TEMP/app-B.apk"
+            echo "APPID_A=$(cat "$RUNNER_TEMP/appid-A.txt")"
+            echo "APPID_B=$(cat "$RUNNER_TEMP/appid-B.txt")"
+            echo "NAME_A=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('brand_display_name',''))" "$RUNNER_TEMP/brand-A.json")"
+            echo "NAME_B=$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('brand_display_name',''))" "$RUNNER_TEMP/brand-B.json")"
+          } >> "$GITHUB_ENV"
+
+      - name: Determinism - enable KVM for the emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules > /dev/null
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      # Installs and launches each brand's APK (built with no brand defines) on an
+      # emulator and checks the identity, the runtime brand adoption and the first frame.
+      - name: Determinism - emulator launch check for both brands
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: bash .releases/.github/scripts/emulator_launch_check.sh
+
+      - name: Determinism - upload the launch-check screenshots (1 day)
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: determinism-launch-check-${{ github.run_number }}
+          path: ${{ runner.temp }}/emulator-check
+          retention-days: 1
+          if-no-files-found: ignore
+
   promote:
     needs: [check, build_and_release]
     if: always() && needs.check.outputs.any_promotions == 'true' && (needs.build_and_release.result == 'success' || needs.build_and_release.result == 'skipped') && inputs.determinism_check != true
