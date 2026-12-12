@@ -30,8 +30,11 @@ on:
         required: false
         default: nightly
         type: string
+  # Every 15 minutes, off the :00/:15/:30/:45 marks. The check job compares the
+  # eapp-live, contracts and in-app gram SHAs (through each brand's fingerprint) with
+  # its last-built marker, so a new SHA set builds once and an unchanged one does nothing.
   schedule:
-    - cron: '41 */6 * * *'
+    - cron: '7,22,37,52 * * * *'
 
 permissions:
   contents: write
