@@ -19,8 +19,7 @@ on:
     # or dropped entirely (documented GitHub Actions behavior). 7/22/37/52
     # still gives a ~15-min cadence without competing for that exact slot.
     - cron: '7,22,37,52 * * * *'
-  # Started by ci-watcher.yml when epn-daemon main changes (GitHub drops this
-  # repo's schedules); the cron above is only a backstop.
+  # The 15-minute cron above starts this; the check job builds each new SHA once.
   workflow_dispatch:
     inputs:
       cascade_app_builds:
