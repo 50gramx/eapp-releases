@@ -89,6 +89,12 @@ jobs:
             fi
             l=$(sha_of eapp-live "$READ")
             [ -n "$l" ] && [ "$l" != "$(marker ci-state/eapp-live.txt 1)" ] && start private-check-eapp-live.yml "$l"
+            # iOS and iPadOS: one dispatch whenever eapp-live, the brand contracts or the
+            # published in-app gram change. build-eapp-ios.yml then builds only the brands
+            # whose fingerprint differs from their last build, so each SHA builds once.
+            c=$(sha_of eapp-interaction-contracts "$READ")
+            g=$(curl -fsSL https://github.com/50gramx/eapp-releases/releases/download/epnd-latest/libepnd-ios-arm64.sha256 2>/dev/null | sha256sum | awk '{print $1}')
+            [ -n "$l" ] && [ -n "$c" ] && [ -n "$g" ] && start build-eapp-ios.yml "$l $c $g"
             f=$(sha_of eapp-flow-bob "$READ")
             [ -n "$f" ] && [ "$f" != "$(marker ci-state/flow-bob.txt 1)" ] && start private-check-flow-bob.yml "$f"
             s=$(sha_of eapp-nextjs-implementation-firebase "$SITE_READ")

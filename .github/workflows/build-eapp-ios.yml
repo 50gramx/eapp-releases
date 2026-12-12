@@ -90,7 +90,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           ONLY: ${{ inputs.brand_id }}
-          FORCED: ${{ github.event_name == 'workflow_dispatch' }}
+          # Only a run asked for ONE brand is forced. A plain dispatch (the CI watcher
+          # starts one whenever eapp-live, the contracts or the in-app gram change)
+          # builds just the brands whose fingerprint differs from their last build.
+          FORCED: ${{ inputs.brand_id != '' }}
           NOW: ${{ steps.state.outputs.eapp_sha }} ${{ steps.state.outputs.contracts_sha }} ${{ steps.state.outputs.epnd_state }}
           EPND_STATE: ${{ steps.state.outputs.epnd_state }}
         run: |
@@ -366,6 +369,8 @@ jobs:
           if [ -n "${GOOGLE_IOS_CLIENT_ID:-}" ]; then
             DEFINES+=(--dart-define=GOOGLE_IOS_CLIENT_ID="$GOOGLE_IOS_CLIENT_ID")
           fi
+          # The same defines for the simulator validation at the end of this job.
+          printf '%s\0' "${DEFINES[@]}" > "$RUNNER_TEMP/defines.bin"
           # Version is the date, the build number the run: both always increase.
           # COMPILED ONCE (13 Nov). When the archive below runs, it compiles the
           # app itself, so this step only writes Flutter's configuration (the
@@ -552,3 +557,34 @@ jobs:
             if git push -q origin HEAD:main; then exit 0; fi
             sleep $((RANDOM % 4 + 2))
           done
+
+      # SIMULATOR VALIDATION, LAST (12 Dec 2026). The app is installed on an iPhone
+      # and an iPad simulator, launched, and sampled (.github/scripts/sim-validate.sh):
+      # a crash, a process that is gone, a blank or flat screen (the splash never
+      # left), or the "gram not running" state fails this job. Only Portfolio and
+      # Identity are checked here. It runs after the upload, so a verdict never holds
+      # back a TestFlight build; the red job and the screenshot artifact are the signal.
+      # The simulator cannot carry the in-app gram (the library is device-only), so
+      # the simulator build is made WITHOUT libepnd.a and its pods are re-resolved.
+      - name: Simulator validation (iPhone and iPad)
+        if: matrix.brand == 'portfolio' || matrix.brand == 'identity'
+        env:
+          BUNDLE_ID: ${{ steps.brand.outputs.ios_bundle_id }}
+        run: |
+          set -uo pipefail
+          rm -f ios/epnd_ios/ios/libepnd.a
+          (cd ios && pod install) > "$RUNNER_TEMP/sim-pods.log" 2>&1 || { echo "simulator pods did not resolve"; exit 1; }
+          mapfile -d '' -t DEFINES < "$RUNNER_TEMP/defines.bin"
+          flutter build ios --simulator --debug --no-codesign "${DEFINES[@]}" \
+            --build-name "$(date -u +%y.%-m.%-d)" --build-number "$((1000 + ${{ github.run_number }}))" > "$RUNNER_TEMP/sim-build.log" 2>&1 \
+            || { echo "simulator build failed (log kept on the runner)"; exit 1; }
+          bash .github/scripts/sim-validate.sh build/ios/iphonesimulator/Runner.app "$BUNDLE_ID" "$RUNNER_TEMP/sim-$BRAND_ID"
+
+      - name: Keep the simulator screenshots
+        if: always() && (matrix.brand == 'portfolio' || matrix.brand == 'identity')
+        uses: actions/upload-artifact@v4
+        with:
+          name: sim-screens-${{ matrix.brand }}-run${{ github.run_number }}
+          path: ${{ runner.temp }}/sim-${{ matrix.brand }}
+          if-no-files-found: warn
+          retention-days: 30
