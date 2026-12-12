@@ -330,9 +330,19 @@ jobs:
           restore-keys: ios-pods-
 
       - name: Pods
+        # THE SPEC CDN CAN FAIL TO RESOLVE ON A RUNNER (12 Dec 2026, run 125): "Couldn't
+        # resolve host name" for cdn.jsdelivr.net while CocoaPods walked TensorFlowLiteSwift
+        # (tflite_flutter's pod); the --repo-update retry hit the same host. A transient
+        # network fault, so retry with backoff before failing the brand.
         run: |
           cd ios
-          pod install || pod install --repo-update
+          for attempt in 1 2 3; do
+            if pod install || pod install --repo-update; then exit 0; fi
+            echo "::warning::pod install attempt $attempt failed (spec CDN); retrying"
+            sleep $((attempt * 60))
+          done
+          echo "pod install failed after 3 attempts"
+          exit 1
 
       # THE APP IS THE BRAND'S: the same contract-resolved defines the Android
       # build passes. Without them every iOS build came out as the default brand
@@ -569,6 +579,16 @@ jobs:
       # back a TestFlight build; the red job and the screenshot artifact are the signal.
       # The simulator cannot carry the in-app gram (the library is device-only), so
       # the simulator build is made WITHOUT libepnd.a and its pods are re-resolved.
+      # THE VALIDATION SCRIPTS LIVE IN THIS REPO, NOT IN eapp-live (13 Dec 2026): the
+      # simulator step ran a script that was not in the workspace and exited 127.
+      - name: Checkout the validation scripts
+        if: matrix.brand == 'portfolio' || matrix.brand == 'identity'
+        uses: actions/checkout@v4
+        with:
+          repository: 50gramx/eapp-releases
+          sparse-checkout: .github/scripts
+          path: .validate-tools
+
       - name: Simulator validation (iPhone and iPad)
         if: matrix.brand == 'portfolio' || matrix.brand == 'identity'
         env:
@@ -576,12 +596,12 @@ jobs:
         run: |
           set -uo pipefail
           rm -f ios/epnd_ios/ios/libepnd.a
-          (cd ios && pod install) > "$RUNNER_TEMP/sim-pods.log" 2>&1 || { echo "simulator pods did not resolve"; exit 1; }
+          (cd ios && { pod install || pod install --repo-update; }) > "$RUNNER_TEMP/sim-pods.log" 2>&1 || { echo "simulator pods did not resolve"; exit 1; }
           mapfile -d '' -t DEFINES < "$RUNNER_TEMP/defines.bin"
           flutter build ios --simulator --debug --no-codesign "${DEFINES[@]}" \
             --build-name "$(date -u +%y.%-m.%-d)" --build-number "$((1000 + ${{ github.run_number }}))" > "$RUNNER_TEMP/sim-build.log" 2>&1 \
             || { echo "simulator build failed (log kept on the runner)"; exit 1; }
-          bash .github/scripts/sim-validate.sh build/ios/iphonesimulator/Runner.app "$BUNDLE_ID" "$RUNNER_TEMP/sim-$BRAND_ID"
+          bash "$GITHUB_WORKSPACE/.validate-tools/.github/scripts/sim-validate.sh" build/ios/iphonesimulator/Runner.app "$BUNDLE_ID" "$RUNNER_TEMP/sim-$BRAND_ID"
 
       - name: Keep the simulator screenshots
         if: always() && (matrix.brand == 'portfolio' || matrix.brand == 'identity')

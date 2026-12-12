@@ -6,7 +6,8 @@
 #
 # Fails when: the process is not alive at every sample, a crash report for the app
 # appears, the last screen is blank or flat (the splash never left), or the screen
-# shows the "gram not running" state.
+# shows an error. The in-app gram is device-only (a simulator build links no
+# libepnd.a), so a gram-not-running state is NOT a failure here.
 #
 # Usage: sim-validate.sh <Runner.app> <bundle-id> <out-dir>
 set -uo pipefail
@@ -71,12 +72,12 @@ verdict_device() { # $1 = iPhone | iPad
   if [ -n "$last" ] && [ -s "$last" ]; then
     sd=$(stddev "$last")
     if awk "BEGIN{exit !($sd < 6)}"; then echo "$fam: the last screen is blank or flat (stddev $sd): it never left the splash"; rc=1; fi
-    if "$OCR" "$last" | grep -qi "not running"; then echo "$fam: the screen shows the gram not running state"; rc=1; fi
+    if "$OCR" "$last" | grep -qiE "something went wrong|unexpected error|error occurred|failed to load"; then echo "$fam: the last screen shows an error"; rc=1; fi
   else
     echo "$fam: no screenshot was taken"; rc=1
   fi
   xcrun simctl terminate "$udid" "$BID" >/dev/null 2>&1 || true
-  if [ "$rc" = 0 ]; then echo "$fam: PASS (alive, drew a screen, no crash, gram not reported as stopped)"; fi
+  if [ "$rc" = 0 ]; then echo "$fam: PASS (alive, drew a screen, no crash, no error screen)"; fi
   return $rc
 }
 

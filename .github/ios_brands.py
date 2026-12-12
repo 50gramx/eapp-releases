@@ -72,6 +72,9 @@ def main():
             todo.append(b)
         else:
             print(b, "unchanged since its last build; skipping")
+    # Portfolio and Identity first: the matrix starts its jobs in order, and these two
+    # are the apps the founder is testing, so they are never queued behind the rest.
+    todo.sort(key=lambda b: (b not in ("portfolio", "identity"), b))
     print("building:", todo)
     with open(os.environ["GITHUB_OUTPUT"], "a") as o:
         o.write("brands=%s\n" % json.dumps(todo))
