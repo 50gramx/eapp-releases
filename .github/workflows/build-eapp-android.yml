@@ -39,6 +39,16 @@ on:
         default: draft
         type: choice
         options: [draft, completed]
+      determinism_check:
+        description: Build brand_id and determinism_brand from this commit and compare the compiled Dart (verdict only, nothing published)
+        required: false
+        default: false
+        type: boolean
+      determinism_brand:
+        description: The second brand compared against brand_id when determinism_check is on
+        required: false
+        default: faces
+        type: string
 
 permissions:
   contents: write
@@ -145,7 +155,7 @@ jobs:
 
   build_and_release:
     needs: check
-    if: needs.check.outputs.should_build == 'true'
+    if: needs.check.outputs.should_build == 'true' && inputs.determinism_check != true
     runs-on: ubuntu-latest
     env:
       RELEASE_REPO: 50gramx/eapp-releases
@@ -455,9 +465,151 @@ jobs:
 
   # A channel whose inputs match a build another channel already made gets
   # that build's release copied over (promote-release.sh), not a rebuild.
+  determinism:
+    needs: check
+    if: inputs.determinism_check == true
+    runs-on: ubuntu-latest
+    env:
+      RELEASE_REPO: 50gramx/eapp-releases
+      PLATFORM_ID: android
+
+    steps:
+      - name: Checkout eapp-live source (private, read-only token)
+        uses: actions/checkout@v4
+        with:
+          repository: 50gramx/eapp-live
+          token: ${{ secrets.CI_READ_TOKEN }}
+          ref: ${{ needs.check.outputs.eapp_sha }}
+
+      - name: Checkout Interaction Contracts
+        uses: actions/checkout@v4
+        with:
+          repository: 50gramx/eapp-interaction-contracts
+          token: ${{ secrets.CI_READ_TOKEN }}
+          path: .ci/eapp-interaction-contracts
+
+      - name: Resolve Contracts Commit
+        id: contracts
+        run: echo "sha=$(git -C .ci/eapp-interaction-contracts rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      # The app starts from this snapshot instead of fetching every contract
+      # at launch (eapp-live lib/services/contract_snapshot.dart).
+      - name: Snapshot the contracts into the app
+        run: node tool/ci/snapshot_contracts.mjs --contracts-root ".ci/eapp-interaction-contracts" --out assets/contracts_snapshot.json
+
+      - name: Resolve Contract Delivery
+        id: brand
+        run: |
+          node tool/ci/resolve_contract_delivery.mjs \
+            --contracts-root ".ci/eapp-interaction-contracts" \
+            --brand-id "${{ inputs.brand_id }}" \
+            --platform "$PLATFORM_ID" \
+            --channel "${{ inputs.release_channel }}" \
+            --github-env "$GITHUB_ENV" \
+            --github-output "$GITHUB_OUTPUT" \
+            --output "brand-delivery.json"
+
+      # The brand's own app icon (its contract's app-icon) in every icon slot;
+      # without one the app keeps the shared default (7 Dec 2026).
+      - name: Put the brand's app icon in
+        if: steps.brand.outputs.brand_app_icon != ''
+        shell: bash
+        env:
+          APP_ICON: ${{ steps.brand.outputs.brand_app_icon }}
+        run: |
+          PY=$(command -v python3 || command -v python)
+          "$PY" -m pip install --quiet pillow || "$PY" -m pip install --quiet --break-system-packages pillow
+          "$PY" tool/ci/apply_brand_icon.py "$APP_ICON"
+
+      - name: Setup Java (Zulu 17)
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'zulu'
+          java-version: '17'
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.3'
+          channel: stable
+          cache: true
+
+      # Must run before pub resolution, which would otherwise fail to clone the
+      # private git dependencies.
+      - name: Configure git for private dependencies
+        run: git config --global url."https://${{ secrets.CI_READ_TOKEN }}@github.com/".insteadOf "https://github.com/"
+
+      - name: Ensure Android project structure
+        run: flutter create --platforms=android . --no-overwrite
+
+      # THE GENERATED MESH CODE FOLLOWS THE CONTRACTS (founder, 13 Nov): never
+      # pinned by hand; each build takes its newest commit (eapp-live
+      # tool/ci/follow_mesh_code.mjs). The engine stays pinned in eapp-live.
+      - name: Generated mesh code follows the contracts
+        env:
+          GH_TOKEN: ${{ secrets.CI_READ_TOKEN }}
+        run: node tool/ci/follow_mesh_code.mjs pubspec.yaml
+
+      - name: Get Dependencies
+        run: flutter pub get
+
+      # Every door in the contracts is in the app, or the build stops
+      # (659 shipped without 11 of 38: Sites read "Nothing here yet").
+      - name: Every mesh door in the contracts is in the app
+        run: node tool/ci/check_mesh_doors.mjs .ci/eapp-interaction-contracts
+
+      # Optional: without a keystore secret the release build falls back to
+      # debug signing (see android/app/build.gradle) — the APK is still a valid,
+      # directly-installable sideload artifact. Play upload is separately skipped
+      # when its own secret is absent, so neither missing secret fails the run.
+      # This repo's helper scripts, beside the eapp-live tree.
+      - name: Checkout eapp-releases scripts
+        uses: actions/checkout@v4
+        with:
+          path: .releases
+          sparse-checkout: .github/scripts
+
+      - name: Determinism - resolve both brands' defines
+        run: |
+          set -euo pipefail
+          for which in A B; do
+            b="${{ inputs.brand_id }}"
+            [ "$which" = B ] && b="${{ inputs.determinism_brand }}"
+            node tool/ci/resolve_contract_delivery.mjs \
+              --contracts-root ".ci/eapp-interaction-contracts" \
+              --brand-id "$b" --platform "$PLATFORM_ID" \
+              --channel "${{ inputs.release_channel }}" \
+              --output "$RUNNER_TEMP/brand-$which.json" > /dev/null
+            python3 .releases/.github/scripts/brand_defines.py "$RUNNER_TEMP/brand-$which.json" "$RUNNER_TEMP/defines-$which.txt"
+            python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('android_application_id',''))" "$RUNNER_TEMP/brand-$which.json" > "$RUNNER_TEMP/appid-$which.txt"
+          done
+          diff -u "$RUNNER_TEMP/defines-A.txt" "$RUNNER_TEMP/defines-B.txt" > "$RUNNER_TEMP/defines.diff" || true
+          echo "brand defines that differ between the two brands:"
+          grep -E '^[-+][A-Z]' "$RUNNER_TEMP/defines.diff" | sed -E 's/=.*//' | sort -u || true
+
+      - name: Determinism - build each brand and hash the compiled output
+        run: |
+          set -euo pipefail
+          for which in A B; do
+            args=()
+            while IFS= read -r line; do [ -n "$line" ] && args+=("--dart-define=$line"); done < "$RUNNER_TEMP/defines-$which.txt"
+            export ANDROID_APPLICATION_ID="$(cat "$RUNNER_TEMP/appid-$which.txt")"
+            flutter build apk --release "${args[@]}"
+            cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/app-$which.apk"
+            python3 .releases/.github/scripts/apk_hashes.py "$RUNNER_TEMP/app-$which.apk" "$RUNNER_TEMP/hash-$which.txt"
+          done
+
+      - name: Determinism - verdict
+        run: |
+          set -euo pipefail
+          A="$RUNNER_TEMP/hash-A.txt"; B="$RUNNER_TEMP/hash-B.txt"
+          libA=$(grep 'libapp.so$' "$A" || true); libB=$(grep 'libapp.so$' "$B" || true)
+          if [ -n "$libA" ] && [ "$libA" = "$libB" ]; then echo "libapp.so (compiled Dart, every ABI): IDENTICAL"; else echo "libapp.so (compiled Dart, every ABI): DIFFERENT"; fi
+          if diff <(grep -v 'libapp.so$' "$A") <(grep -v 'libapp.so$' "$B") > /dev/null; then echo "flutter_assets: IDENTICAL"; else echo "flutter_assets: DIFFERENT in:"; diff <(grep -v 'libapp.so$' "$A" | sed 's/^[0-9a-f]*  //') <(grep -v 'libapp.so$' "$B" | sed 's/^[0-9a-f]*  //') | grep '^[<>]' | sed 's/^/  /' | head -40; fi
+
   promote:
     needs: [check, build_and_release]
-    if: always() && needs.check.outputs.any_promotions == 'true' && (needs.build_and_release.result == 'success' || needs.build_and_release.result == 'skipped')
+    if: always() && needs.check.outputs.any_promotions == 'true' && (needs.build_and_release.result == 'success' || needs.build_and_release.result == 'skipped') && inputs.determinism_check != true
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
