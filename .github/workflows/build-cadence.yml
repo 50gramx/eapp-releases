@@ -58,11 +58,52 @@ jobs:
             echo "due today: $due"
           fi
 
+      # The same inputs the build workflows' check jobs use, so the gate below
+      # and each build's own check compute the same fingerprint. CI_READ_TOKEN
+      # is the existing read secret (private eapp-live and contracts).
+      - name: Get latest eapp-live and contracts main SHAs
+        id: heads
+        env:
+          GH_TOKEN: ${{ secrets.CI_READ_TOKEN }}
+        run: |
+          echo "eapp=$(gh api repos/50gramx/eapp-live/commits/main --jq .sha)" >> "$GITHUB_OUTPUT"
+          echo "contracts=$(gh api repos/50gramx/eapp-interaction-contracts/commits/main --jq .sha)" >> "$GITHUB_OUTPUT"
+
+      - name: Get current epnd-latest state
+        id: epnd
+        run: |
+          state=$(curl -fsSL https://github.com/50gramx/eapp-releases/releases/download/epnd-latest/checksums.txt | sha256sum | awk '{print $1}')
+          echo "state=$state" >> "$GITHUB_OUTPUT"
+
+      - name: Checkout eapp-live tree (no file contents but tool/ci)
+        uses: actions/checkout@v4
+        with:
+          repository: 50gramx/eapp-live
+          token: ${{ secrets.CI_READ_TOKEN }}
+          ref: ${{ steps.heads.outputs.eapp }}
+          path: .plan-eapp
+          filter: blob:none
+          sparse-checkout: tool/ci
+
+      - name: Checkout contracts (plan)
+        uses: actions/checkout@v4
+        with:
+          repository: 50gramx/eapp-interaction-contracts
+          token: ${{ secrets.CI_READ_TOKEN }}
+          ref: ${{ steps.heads.outputs.contracts }}
+          path: .plan-contracts
+
       - name: Rebuild every declared and every already-released brand/platform pair
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           CHANNEL: ${{ steps.channel.outputs.channel }}
           ALSO: ${{ steps.channel.outputs.also }}
+          EAPP_SHA: ${{ steps.heads.outputs.eapp }}
+          CONTRACTS_SHA: ${{ steps.heads.outputs.contracts }}
+          EPND_STATE: ${{ steps.epnd.outputs.state }}
+          EAPP_DIR: ${{ github.workspace }}/.plan-eapp
+          CONTRACTS_DIR: ${{ github.workspace }}/.plan-contracts
+          PAIRS_FILE: /tmp/pairs.txt
         run: |
           set -euo pipefail
           node -e '
@@ -93,32 +134,10 @@ jobs:
 
             fs.writeFileSync("/tmp/pairs.json", JSON.stringify(pairs));
           '
-          PAIRS=$(cat /tmp/pairs.json)
-          echo "Brand/platform pairs to rebuild on channel=$CHANNEL:"
-          echo "$PAIRS" | node -e 'console.log(JSON.parse(require("fs").readFileSync(0)).map(p=>`  ${p.brandId} / ${p.platform}`).join("\n"))'
+          echo "Brand/platform pairs considered on channel=$CHANNEL:"
+          echo "$(cat /tmp/pairs.json)" | node -e 'console.log(JSON.parse(require("fs").readFileSync(0)).map(p=>`  ${p.brandId} / ${p.platform}`).join("\n"))'
+          echo "$(cat /tmp/pairs.json)" | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0)).map(p=>`${p.brandId} ${p.platform}`).join("\n"))' > /tmp/pairs.txt
 
-          echo "$PAIRS" | node -e 'process.stdout.write(JSON.parse(require("fs").readFileSync(0)).map(p=>`${p.brandId} ${p.platform}`).join("\n"))' > /tmp/pairs.txt
-
-          while read -r brand platform; do
-            [ -z "$brand" ] && continue
-            case "$platform" in
-              linux)   workflow="build-eapp-linux.yml" ;;
-              windows) workflow="build-eapp-windows.yml" ;;
-              macos)   workflow="build-eapp-macos.yml" ;;
-              android) workflow="build-eapp-android.yml" ;;
-              web)     workflow="build-eapp-web.yml" ;;
-              *) echo "skip unknown platform: $platform"; continue ;;
-            esac
-            if [ "$platform" = web ]; then
-              for ch in $CHANNEL ${ALSO//,/ }; do
-                echo "→ $workflow brand_id=$brand channel=$ch"
-                gh workflow run "$workflow" -f brand_id="$brand" -f release_channel="$ch"
-              done
-              continue
-            fi
-            echo "→ $workflow brand_id=$brand channel=$CHANNEL also=${ALSO:-none}"
-            gh workflow run "$workflow" \
-              -f brand_id="$brand" \
-              -f release_channel="$CHANNEL" \
-              -f also_channels="$ALSO"
-          done < /tmp/pairs.txt
+          # Dispatch only the pairs whose fingerprint changed (or that need a
+          # promotion to another due channel). Same build-plan.mjs as the builds.
+          .github/scripts/cadence-gate.sh
