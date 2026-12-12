@@ -19,14 +19,8 @@ on:
     # or dropped entirely (documented GitHub Actions behavior). 7/22/37/52
     # still gives a ~15-min cadence without competing for that exact slot.
     - cron: '7,22,37,52 * * * *'
-  # GITHUB DROPS THIS REPO'S SCHEDULES. On 12 Dec the cron above last fired at
-  # 10:36 UTC and not again for six hours, and epn-daemon's push trigger was
-  # retired (e5373d24), so no gram build shipped at all. Aggregate founder nodes
-  # runs on every bootstrap heartbeat push (~8 an hour) and never misses; each
-  # of its completions polls epn-daemon here. The check is one API call.
-  workflow_run:
-    workflows: ['Aggregate founder nodes']
-    types: [completed]
+  # Started by ci-watcher.yml when epn-daemon main changes (GitHub drops this
+  # repo's schedules); the cron above is only a backstop.
   workflow_dispatch:
     inputs:
       cascade_app_builds:
