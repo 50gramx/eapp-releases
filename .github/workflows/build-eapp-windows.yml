@@ -189,6 +189,20 @@ jobs:
           "$PY" -m pip install --quiet pillow || "$PY" -m pip install --quiet --break-system-packages pillow
           "$PY" tool/ci/apply_brand_icon.py "$APP_ICON"
 
+      # The Windows runner image no longer ships unzip, and flutter-action's
+      # setup.sh (run under Git Bash) needs it: exit 127 after the SDK download
+      # (run 1109). Put Chocolatey's unzip on the PATH for the steps after this.
+      - name: Make unzip available for the Flutter action
+        shell: pwsh
+        run: |
+          if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) {
+            choco install unzip -y --no-progress
+            if ($LASTEXITCODE -ne 0) { throw "choco install unzip failed" }
+            Add-Content -Path $env:GITHUB_PATH -Value "C:\ProgramData\chocolatey\bin"
+          }
+          $env:Path = "C:\ProgramData\chocolatey\bin;$env:Path"
+          if (-not (Get-Command unzip -ErrorAction SilentlyContinue)) { throw "unzip still missing after install" }
+
       - name: Setup Flutter
         uses: subosito/flutter-action@v2
         with:
