@@ -247,20 +247,20 @@ jobs:
 
       - name: Update CocoaPods Specs and Install Pods
         run: |
-          # The Podfile says macOS 10.15, but passkeys_darwin needs 12.0, so pod
-          # install refused to resolve (macOS run 911). The app's floor is 12.0
+          # The Podfile says macOS 10.15, but passkeys_darwin 0.3.0 needs 13.5 (its podspec: s.osx.deployment_target = '13.5'), so pod
+          # install refused to resolve (macOS run 911). The app's floor is 13.5
           # (see the deployment target step below); the Podfile says so too.
           # Match any spelling of the platform line (quotes, spacing, indent),
           # and add one at the top if the Podfile has none, so the pin never
           # silently misses (run 912 failed on the unpinned 10.15 line).
           if grep -q "platform :osx" macos/Podfile; then
-            sed -i '' -E "s/platform +:osx, *['\"][0-9.]+['\"]/platform :osx, '12.0'/" macos/Podfile
+            sed -i '' -E "s/platform +:osx, *['\"][0-9.]+['\"]/platform :osx, '13.5'/" macos/Podfile
           else
-            { printf "platform :osx, '12.0'\n"; cat macos/Podfile; } > macos/Podfile.new && mv macos/Podfile.new macos/Podfile
+            { printf "platform :osx, '13.5'\n"; cat macos/Podfile; } > macos/Podfile.new && mv macos/Podfile.new macos/Podfile
           fi
           echo "Podfile platform line: $(grep 'platform :osx' macos/Podfile | head -1)"
-          if ! grep -q "platform :osx, '12.0'" macos/Podfile; then
-            echo "::error::macos/Podfile could not be pinned to macOS 12.0"; exit 1
+          if ! grep -q "platform :osx, '13.5'" macos/Podfile; then
+            echo "::error::macos/Podfile could not be pinned to macOS 13.5"; exit 1
           fi
           pod repo update
           cd macos
@@ -302,8 +302,8 @@ jobs:
           # The bundled gram is built for macOS 12 and later (Go's floor), so the
           # app must not claim 10.15: on 10.15 or 11 it would open and its gram
           # would never start.
-          sed -i '' 's/^MACOSX_DEPLOYMENT_TARGET = .*/MACOSX_DEPLOYMENT_TARGET = 12.0/' macos/Runner/Configs/AppInfo.xcconfig
-          sed -i '' 's/MACOSX_DEPLOYMENT_TARGET = 10.15;/MACOSX_DEPLOYMENT_TARGET = 12.0;/g' macos/Runner.xcodeproj/project.pbxproj
+          sed -i '' 's/^MACOSX_DEPLOYMENT_TARGET = .*/MACOSX_DEPLOYMENT_TARGET = 13.5/' macos/Runner/Configs/AppInfo.xcconfig
+          sed -i '' 's/MACOSX_DEPLOYMENT_TARGET = 10.15;/MACOSX_DEPLOYMENT_TARGET = 13.5;/g' macos/Runner.xcodeproj/project.pbxproj
 
       - name: Build macOS App
         run: |
