@@ -33,8 +33,18 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.CI_READ_TOKEN }}
         run: |
-          echo "daemon_sha=$(gh api repos/50gramx/epn-daemon/commits/main --jq .sha)" >> "$GITHUB_OUTPUT"
-          echo "operators_sha=$(gh api repos/50gramx/epn-operators-private/commits/main --jq .sha)" >> "$GITHUB_OUTPUT"
+          set -euo pipefail
+          # A lookup that is refused (for example CI_READ_TOKEN without access to the repo)
+          # must stop here with one message; a JSON error must never reach the outputs.
+          for pair in "daemon_sha:epn-daemon" "operators_sha:epn-operators-private"; do
+            key=${pair%%:*}; repo=${pair#*:}
+            sha=$(gh api "repos/50gramx/$repo/commits/main" --jq .sha 2>/dev/null) || sha=""
+            if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+              echo "::error title=Founder action::CI_READ_TOKEN cannot read 50gramx/$repo (no SHA returned). Grant the token read access to that repo."
+              exit 1
+            fi
+            echo "$key=$sha" >> "$GITHUB_OUTPUT"
+          done
       - name: Decide whether the canary must run
         id: compare
         run: |
