@@ -256,9 +256,7 @@ jobs:
           if grep -q "platform :osx" macos/Podfile; then
             sed -i '' -E "s/platform +:osx, *['\"][0-9.]+['\"]/platform :osx, '12.0'/" macos/Podfile
           else
-            sed -i '' "1i\\
-platform :osx, '12.0'
-" macos/Podfile
+            { printf "platform :osx, '12.0'\n"; cat macos/Podfile; } > macos/Podfile.new && mv macos/Podfile.new macos/Podfile
           fi
           echo "Podfile platform line: $(grep 'platform :osx' macos/Podfile | head -1)"
           if ! grep -q "platform :osx, '12.0'" macos/Podfile; then
