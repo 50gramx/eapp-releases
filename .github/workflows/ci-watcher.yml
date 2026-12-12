@@ -52,7 +52,11 @@ jobs:
           REPO: ${{ github.repository }}
         run: |
           set -uo pipefail
-          sha_of() { GH_TOKEN="$2" gh api "repos/50gramx/$1/commits/main" --jq .sha 2>/dev/null || true; }
+          sha_of() { # a 40-hex SHA or nothing: gh prints an error body on a 404
+            local v
+            v=$(GH_TOKEN="$2" gh api "repos/50gramx/$1/commits/main" --jq .sha 2>/dev/null || true)
+            [[ "$v" =~ ^[0-9a-f]{40}$ ]] && echo "$v"
+          }
           busy() {
             local n
             n=$(gh api "repos/$REPO/actions/workflows/$1/runs?per_page=20" \
