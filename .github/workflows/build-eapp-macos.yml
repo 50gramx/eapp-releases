@@ -262,9 +262,21 @@ jobs:
           if ! grep -q "platform :osx, '13.5'" macos/Podfile; then
             echo "::error::macos/Podfile could not be pinned to macOS 13.5"; exit 1
           fi
-          pod repo update
+          # The CocoaPods CDN (cdn.jsdelivr.net) is looked up fresh each run because the specs
+          # are cleaned above. Run 48998338177 (12 Dec) died here with "Couldn't resolve host
+          # name" from cdn.jsdelivr.net after about a minute, so a DNS blip failed the whole
+          # brand. Retry with backoff; a genuine error still fails after the last attempt.
+          retry() {
+            for i in 1 2 3 4 5; do
+              if "$@"; then return 0; fi
+              echo "::warning::'$*' failed (attempt $i of 5); retrying"
+              sleep $((i * 20))
+            done
+            return 1
+          }
+          retry pod repo update
           cd macos
-          pod install --repo-update
+          retry pod install --repo-update
 
       # Brand the native bundle name (Finder / Dock / menu bar) BEFORE the build,
       # so the branded Info.plist is covered by the build's ad-hoc signature
