@@ -53,7 +53,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
         run: |
-          set -uo pipefail
+          # One failing lookup must not end the watch: the runner's default shell exits on
+          # any failed command (run 4 died after its first start). Unset names still fail.
+          set +e
+          set -u
           sha_of() { # a 40-hex SHA or nothing: gh prints an error body on a 404
             local v
             v=$(GH_TOKEN="$2" gh api "repos/50gramx/$1/commits/main" --jq .sha 2>/dev/null || true)
@@ -93,7 +96,7 @@ jobs:
             # published in-app gram change. build-eapp-ios.yml then builds only the brands
             # whose fingerprint differs from their last build, so each SHA builds once.
             c=$(sha_of eapp-interaction-contracts "$READ")
-            g=$(curl -fsSL https://github.com/50gramx/eapp-releases/releases/download/epnd-latest/libepnd-ios-arm64.sha256 2>/dev/null | sha256sum | awk '{print $1}')
+            g=$(curl -fsSL https://github.com/50gramx/eapp-releases/releases/download/epnd-latest/libepnd-ios-arm64.sha256 2>/dev/null | sha256sum | awk '{print $1}' || true)
             [ -n "$l" ] && [ -n "$c" ] && [ -n "$g" ] && start build-eapp-ios.yml "$l $c $g"
             f=$(sha_of eapp-flow-bob "$READ")
             [ -n "$f" ] && [ "$f" != "$(marker ci-state/flow-bob.txt 1)" ] && start private-check-flow-bob.yml "$f"
