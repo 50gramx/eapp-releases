@@ -347,6 +347,15 @@ jobs:
       # THE APP IS THE BRAND'S: the same contract-resolved defines the Android
       # build passes. Without them every iOS build came out as the default brand
       # (evo), whatever bundle id it was signed under.
+      # The build identity the app reads at startup (eapp-live
+      # lib/services/update_service.dart): the run number, which BUILD_ID
+      # carried before, and the brand. The compiled Dart no longer changes
+      # with the build number.
+      - name: Write build identity for the app
+        run: |
+          printf '{"build_id": %s, "brand": "%s"}\n' "${{ github.run_number }}" "${{ steps.brand.outputs.brand_id }}" > assets/build_info.json
+          cat assets/build_info.json
+
       - name: Build (no signing)
         env:
           GOOGLE_IOS_CLIENT_ID: ${{ steps.brand.outputs.ios_google_client_id }}

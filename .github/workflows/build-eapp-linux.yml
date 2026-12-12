@@ -235,6 +235,15 @@ jobs:
       - name: Every mesh door in the contracts is in the app
         run: node tool/ci/check_mesh_doors.mjs .ci/eapp-interaction-contracts
 
+      # The build identity the app reads at startup (eapp-live
+      # lib/services/update_service.dart): the run number, which BUILD_ID
+      # carried before, and the brand. The compiled Dart no longer changes
+      # with the build number.
+      - name: Write build identity for the app
+        run: |
+          printf '{"build_id": %s, "brand": "%s"}\n' "${{ github.run_number }}" "${{ steps.brand.outputs.brand_id }}" > assets/build_info.json
+          cat assets/build_info.json
+
       - name: Build Linux App
         run: |
           flutter build linux --release \

@@ -292,6 +292,15 @@ jobs:
       # Build APK (direct-download artifact for the release/catalog) and AAB
       # (Play upload) from the same brand defines. applicationId comes from the
       # contract via ANDROID_APPLICATION_ID; signing from repo secrets.
+      # The build identity the app reads at startup (eapp-live
+      # lib/services/update_service.dart): the run number, which BUILD_ID
+      # carried before, and the brand. The compiled Dart no longer changes
+      # with the build number.
+      - name: Write build identity for the app
+        run: |
+          printf '{"build_id": %s, "brand": "%s"}\n' "${{ github.run_number }}" "${{ steps.brand.outputs.brand_id }}" > assets/build_info.json
+          cat assets/build_info.json
+
       - name: Build Android APK + AAB
         env:
           ANDROID_APPLICATION_ID: ${{ steps.brand.outputs.android_application_id }}

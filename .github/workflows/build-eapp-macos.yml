@@ -317,6 +317,15 @@ jobs:
           sed -i '' 's/^MACOSX_DEPLOYMENT_TARGET = .*/MACOSX_DEPLOYMENT_TARGET = 13.5/' macos/Runner/Configs/AppInfo.xcconfig
           sed -i '' 's/MACOSX_DEPLOYMENT_TARGET = 10.15;/MACOSX_DEPLOYMENT_TARGET = 13.5;/g' macos/Runner.xcodeproj/project.pbxproj
 
+      # The build identity the app reads at startup (eapp-live
+      # lib/services/update_service.dart): the run number, which BUILD_ID
+      # carried before, and the brand. The compiled Dart no longer changes
+      # with the build number.
+      - name: Write build identity for the app
+        run: |
+          printf '{"build_id": %s, "brand": "%s"}\n' "${{ github.run_number }}" "${{ steps.brand.outputs.brand_id }}" > assets/build_info.json
+          cat assets/build_info.json
+
       - name: Build macOS App
         run: |
           # The build number is the run number, so a person (and the updater)
