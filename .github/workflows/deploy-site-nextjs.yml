@@ -24,6 +24,8 @@ on:
   workflow_dispatch:
   schedule:
     - cron: '17 1 * * *'
+    # Poll the site repo's main every 15 minutes: a site push deploys without waiting for a data refresh.
+    - cron: '7,22,37,52 * * * *'
 
 permissions:
   # write: the built site is published as a release asset (site-latest), which
@@ -45,8 +47,44 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Polls the site repo's main by SHA (CI_READ_TOKEN, as build-eapp-web does). A site push builds
+  # here even when no data refresh follows. ci-state/site.txt holds the last SHA recorded.
+  site_check:
+    runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.latest.outputs.sha }}
+      should_run: ${{ steps.compare.outputs.should_run }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Get the site repo's main SHA
+        id: latest
+        env:
+          GH_TOKEN: ${{ secrets.CI_READ_TOKEN }}
+        run: |
+          set -euo pipefail
+          sha=$(gh api repos/50gramx/eapp-nextjs-implementation-firebase/commits/main --jq .sha 2>/dev/null) || sha=""
+          if ! [[ "$sha" =~ ^[0-9a-f]{40}$ ]]; then
+            echo "::error title=Founder action::CI_READ_TOKEN cannot read 50gramx/eapp-nextjs-implementation-firebase (no SHA returned)."
+            exit 1
+          fi
+          echo "sha=$sha" >> "$GITHUB_OUTPUT"
+      - name: Decide whether this SHA needs a build
+        id: compare
+        env:
+          EVENT: ${{ github.event_name }}
+          SCHED: ${{ github.event.schedule }}
+          SHA: ${{ steps.latest.outputs.sha }}
+        run: |
+          last=$(cut -d' ' -f1 ci-state/site.txt 2>/dev/null || echo "")
+          if [ "$EVENT" != "schedule" ] || [ "$SCHED" = "17 1 * * *" ] || [ "$last" != "$SHA" ]; then
+            echo "should_run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "should_run=false" >> "$GITHUB_OUTPUT"
+          fi
+
   build_and_deploy:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    needs: site_check
+    if: needs.site_check.outputs.should_run == 'true' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     env:
       # Next's anonymous usage telemetry is on by default; a build of this site
@@ -58,6 +96,7 @@ jobs:
         with:
           repository: 50gramx/eapp-nextjs-implementation-firebase
           token: ${{ secrets.SITE_DISPATCH_TOKEN }}
+          ref: ${{ needs.site_check.outputs.sha }}
 
       # The site says which Node and npm build it: .nvmrc and packageManager.
       # Node 20 was below what libp2p's p-retry needs (EBADENGINE), and an npm
@@ -333,3 +372,31 @@ jobs:
       # NO FIREBASE DEPLOY (founder, 15 Nov 2026). 50gramx.com is served by the
       # company gramx from the archive above; Firebase Hosting is no longer a
       # host of this site, and its billing is past due.
+
+      - name: Check out eapp-releases to record the site commit
+        if: always() && needs.site_check.outputs.should_run == 'true'
+        uses: actions/checkout@v4
+        with:
+          path: releases
+
+      # Records the site commit this run handled, so the 15-minute poll does not build it again.
+      - name: Record the site commit (keeps the poll from rebuilding it)
+        if: always() && needs.site_check.outputs.should_run == 'true'
+        env:
+          SHA: ${{ needs.site_check.outputs.sha }}
+          RESULT: ${{ job.status }}
+        working-directory: releases
+        run: |
+          set -uo pipefail
+          mkdir -p ci-state
+          echo "$SHA $RESULT" > ci-state/site.txt
+          git config user.name "ci-state bot"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add ci-state
+          if git diff --cached --quiet; then exit 0; fi
+          git commit -qm "ci-state: site ${SHA:0:8} build ${RESULT}"
+          for i in 1 2 3; do
+            git pull -q --rebase origin main && git push -q origin HEAD:main && exit 0
+            sleep 5
+          done
+          exit 1
