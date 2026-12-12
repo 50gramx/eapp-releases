@@ -153,6 +153,12 @@ jobs:
     env:
       GOPRIVATE: 'github.com/50gramx/*,epn.io/*'
     steps:
+      # This repo's scripts first (checkout cleans the workspace): the test gate
+      # runs through .github/scripts/quiet-run.sh, and without this checkout bash
+      # could not find it (exit 127), so no gram build published on 12 Dec.
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
       - name: Checkout epn-daemon source (private, read-only token)
         uses: actions/checkout@v4
         with:
