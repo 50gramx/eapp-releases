@@ -517,6 +517,31 @@ $logonEntry = Set-LogonEntry -Bin $bin -Dest $dest
 $started = Resume-GramNode -Bin $bin -Dest $dest
 Write-FleetEvent -Dest $dest -Repaired $repaired -Started $started -NeedsElevation $script:NeedsElevation -LogonEntry $logonEntry
 
+# Get-StagedBuild returns the path of a build an earlier run already downloaded,
+# verified and staged for handover, when it is the build this run wants. Without
+# it every fifteen-minute run downloaded the whole binary again before it could
+# decide anything, and a slow run ended at its deadline before it reached the
+# grace check that hard-swaps a handover nobody took up (2026-12-13: the staged
+# build sat for hours).
+function Get-StagedBuild {
+  param([string]$Want, [string]$Bin)
+  try {
+    $home2 = Get-EpnHome
+    if (-not $home2) { return $null }
+    $sj = Join-Path $home2 'update-staged.json'
+    if (-not (Test-Path $sj)) { return $null }
+    $s = Get-Content -Path $sj -Raw | ConvertFrom-Json
+    if (-not $s.sha256 -or ($s.sha256.ToLower() -ne $Want.ToLower())) { return $null }
+    $path = "$Bin.staged"
+    if (-not (Test-Path $path)) { return $null }
+    $h = (Get-FileHash -Path $path -Algorithm SHA256 -ErrorAction Stop).Hash.ToLower()
+    if ($h -ne $Want.ToLower()) { return $null }
+    return $path
+  } catch {
+    return $null
+  }
+}
+
 function Invoke-EpndUpdate {
   # Fetch the latest checksum
   try {
@@ -629,11 +654,18 @@ function Invoke-EpndUpdate {
   # in 6.0), so the loop is written out. Three attempts, five seconds apart,
   # matching the .sh exactly -- two updaters that disagree about how hard to try
   # are two different products.
+  $stagedPath = Get-StagedBuild -Want $want -Bin $bin
+  if ($stagedPath) {
+    # Downloaded, verified and staged by an earlier run: a local copy, no network.
+    Copy-Item -Path $stagedPath -Destination (Join-Path $tmp 'epnd.exe') -Force -ErrorAction Stop
+    Write-Host "this build is already staged - reusing it, no download" -ForegroundColor Gray
+  } else {
   try {
     Invoke-Bounded -Uri "$base/$asset" -OutFile (Join-Path $tmp 'epnd.exe') -MaxSeconds $BigTimeout -Attempts 3 -Deadline $RunDeadline
   } catch {
     Write-Error "download failed: $_"
     return 1
+  }
   }
 
   $got = (Get-FileHash -Path (Join-Path $tmp 'epnd.exe') -Algorithm SHA256 -ErrorAction Stop).Hash.ToLower()
@@ -656,6 +688,8 @@ function Invoke-EpndUpdate {
   # hard swap. A fleet can never be stranded by a feature it does not have.
   $epnHome = Get-EpnHome
   $stagedJson = if ($epnHome) { Join-Path $epnHome 'update-staged.json' } else { $null }
+  # The daemon drains for at most 15 minutes (internal/selfupdate handoverDrainBudget), so
+  # a grace of 20 leaves five minutes of margin; a hard swap before that kills a draining daemon.
   $handoverGraceMinutes = 20
   $stagedStale = $false
   # THE GRACE IS MEASURED FROM THE FIRST PENDING STAGE, NOT THE LATEST FILE.
