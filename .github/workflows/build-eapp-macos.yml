@@ -250,7 +250,20 @@ jobs:
           # The Podfile says macOS 10.15, but passkeys_darwin needs 12.0, so pod
           # install refused to resolve (macOS run 911). The app's floor is 12.0
           # (see the deployment target step below); the Podfile says so too.
-          sed -i '' "s/^platform :osx, '10.15'/platform :osx, '12.0'/" macos/Podfile
+          # Match any spelling of the platform line (quotes, spacing, indent),
+          # and add one at the top if the Podfile has none, so the pin never
+          # silently misses (run 912 failed on the unpinned 10.15 line).
+          if grep -q "platform :osx" macos/Podfile; then
+            sed -i '' -E "s/platform +:osx, *['\"][0-9.]+['\"]/platform :osx, '12.0'/" macos/Podfile
+          else
+            sed -i '' "1i\\
+platform :osx, '12.0'
+" macos/Podfile
+          fi
+          echo "Podfile platform line: $(grep 'platform :osx' macos/Podfile | head -1)"
+          if ! grep -q "platform :osx, '12.0'" macos/Podfile; then
+            echo "::error::macos/Podfile could not be pinned to macOS 12.0"; exit 1
+          fi
           pod repo update
           cd macos
           pod install --repo-update
