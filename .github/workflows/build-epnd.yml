@@ -186,7 +186,8 @@ jobs:
       # matrix, routes, tunnels), site. More join as their suites pass on CI.
       - name: Gate — Evo's and the network's tests must pass
         working-directory: epn-daemon
-        run: go test -count=1 -timeout 20m ./internal/agent/... ./internal/p2p/... ./internal/site/...
+        # Output is kept off this public log: quiet-run.sh prints the verdict, counts and file:line only.
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/quiet-run.sh" "tests" go test -count=1 -timeout 20m ./internal/agent/... ./internal/p2p/... ./internal/site/...
 
   bin:
     needs: check
