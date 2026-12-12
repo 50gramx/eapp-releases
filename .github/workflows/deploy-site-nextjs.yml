@@ -42,9 +42,11 @@ permissions:
 # others to Firebase. A newer deploy now cancels an older one (the newest data
 # is the only one worth shipping), and a cancelled or failed aggregate deploys
 # nothing because it published nothing.
-concurrency:
-  group: deploy-site
-  cancel-in-progress: true
+#
+# The group sits on build_and_deploy, not the workflow: a run that only polls
+# and decides there is nothing to build (a cancelled aggregate, an unchanged
+# SHA) must not cancel a real build already running. On 2026-12-12 run 48262
+# skipped its build and cancelled 48261's; 20 of the last 100 runs ended cancelled.
 
 jobs:
   # Polls the site repo's main by SHA (SITE_DISPATCH_TOKEN, the token this workflow already checks the site out with). A site push builds
@@ -84,6 +86,9 @@ jobs:
 
   build_and_deploy:
     needs: site_check
+    concurrency:
+      group: deploy-site
+      cancel-in-progress: true
     if: needs.site_check.outputs.should_run == 'true' && (github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success')
     runs-on: ubuntu-latest
     env:
