@@ -13,7 +13,7 @@ if [ "$rc" -eq 0 ]; then
   grep -oE '\+[0-9]+( -[0-9]+)?: (All tests passed!|Some tests failed\.)' "$log" | tail -1
 else
   echo "$label: FAIL (exit $rc)"
-  echo "$label: failure counts: $(grep -cE -- '--- FAIL|^FAIL|\[E\]|Some tests failed|panic:' "$log")"
+  echo "$label: failure counts: $(grep -cE -- '--- FAIL|^FAIL|\[E\]|Some tests failed|panic:|^ *error • |^ *(warning|info) • ' "$log")"
   echo "$label: file:line references (source text withheld):"
   grep -oE '[A-Za-z0-9_./-]+\.(dart|go|mjs|js|rb|ts|swift|kt)(:| )[0-9]+' "$log" | sort -u | head -100
 fi
