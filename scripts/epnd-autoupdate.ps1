@@ -22,7 +22,7 @@ $BigTimeout   = 600
 
 # -- EVERY WAIT HAS A DEADLINE, AND THE RUN HAS ONE TOO ------------------------
 #
-# The task is registered with a ten-minute execution limit (PT10M) and
+# The task is registered with a twenty-minute execution limit (PT20M) and
 # MultipleInstances IgnoreNew. A run that outlives its window blocks every later
 # run, so the run's own work must finish inside that limit by construction.
 #
@@ -48,6 +48,39 @@ function Invoke-Bounded {
     if ($i -lt $Attempts) { Start-Sleep -Seconds 5 }
   }
   throw "download failed after $Attempts attempt(s): $Uri"
+}
+
+# -- EVERY SCHEDULER CALL IS BOUNDED TOO ----------------------------------------
+#
+# Get/Set/Start/Stop-ScheduledTask are COM calls into the Task Scheduler service
+# and have no timeout. A call that never returns wedges the run just as a hung
+# download does, and nothing above it would notice. Two bounds cover them:
+#   - schtasks.exe (end/run) is a native process, waited on with a hard limit.
+#   - The COM work that cannot be done with schtasks (reading and changing the
+#     task settings) runs in a child job that is stopped at the limit.
+function Invoke-Schtasks {
+  param([string]$Verb, [string]$TaskName, [int]$Seconds = 30)
+  $sys = Join-Path $env:SystemRoot 'System32\schtasks.exe'
+  if (-not (Test-Path $sys)) { return $false }
+  try {
+    $p = Start-Process -FilePath $sys -ArgumentList @("/$Verb", '/tn', $TaskName) -WindowStyle Hidden -PassThru
+    if (-not $p.WaitForExit($Seconds * 1000)) { try { $p.Kill() } catch { }; return $false }
+    return ($p.ExitCode -eq 0)
+  } catch { return $false }
+}
+
+function Invoke-Timed {
+  param([scriptblock]$Block, [object[]]$Arguments = @(), [int]$Seconds = 60)
+  $job = Start-Job -ScriptBlock $Block -ArgumentList $Arguments
+  try {
+    if (-not (Wait-Job -Job $job -Timeout $Seconds)) {
+      return [pscustomobject]@{ TimedOut = $true; Output = @() }
+    }
+    return [pscustomobject]@{ TimedOut = $false; Output = @(Receive-Job -Job $job -ErrorAction SilentlyContinue) }
+  } finally {
+    if ($job.State -eq 'Running') { Stop-Job -Job $job -ErrorAction SilentlyContinue }
+    Remove-Job -Job $job -Force -ErrorAction SilentlyContinue
+  }
 }
 
 # Keep THIS updater script current too. The updater replaces epnd.exe but never
@@ -112,59 +145,69 @@ function Repair-GramTasks {
   $script:NeedsElevation = $false
   $repaired = @()
   foreach ($name in @('GramNode', 'GramNodeAutoUpdate')) {
-    try {
-      $t = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
-      if (-not $t) { continue }
+    # ONE DESIRED VALUE PER TASK, SET HERE AND NOWHERE ELSE. The updater must
+    # end at twenty minutes (a run that never returns is killed by the OS); the
+    # daemon must be unlimited (it is long-running by design).
+    $wantLimit = if ($name -eq 'GramNodeAutoUpdate') { 'PT20M' } else { 'PT0S' }
+    $isUpdater = ($name -eq 'GramNodeAutoUpdate')
+    $r = Invoke-Timed -Seconds 60 -Arguments @($name, $wantLimit, $isUpdater) -Block {
+      param($name, $wantLimit, $isUpdater)
+      try {
+        $t = Get-ScheduledTask -TaskName $name -ErrorAction SilentlyContinue
+        if (-not $t) { return 'absent' }
 
-      $why = @()
-      if ($t.Settings.DisallowStartIfOnBatteries) { $why += 'battery-start' }
-      if ($t.Settings.StopIfGoingOnBatteries)     { $why += 'battery-stop' }
-      # PT0S is "no limit". Anything else (PT72H by default) force-kills a
-      # long-running daemon; for the updater it is merely wrong.
-      # ONE DESIRED VALUE PER TASK, SET BY THIS FUNCTION AND BY NOTHING ELSE.
-      # The updater must be ten minutes (a wedged run ends at the limit); the
-      # daemon must be unlimited (it is long-running by design). The earlier
-      # repair asked for PT0S on both, and a second repair asked for PT10M on the
-      # updater, so every pass flipped the limit and the updater ran unlimited.
-      $wantLimit = if ($name -eq 'GramNodeAutoUpdate') { 'PT10M' } else { 'PT0S' }
-      $curLimit = if ($t.Settings.ExecutionTimeLimit) { [string]$t.Settings.ExecutionTimeLimit } else { 'PT0S' }
-      if ($curLimit -ne $wantLimit) { $why += 'exec-limit' }
+        $why = @()
+        if ($t.Settings.DisallowStartIfOnBatteries) { $why += 'battery-start' }
+        if ($t.Settings.StopIfGoingOnBatteries)     { $why += 'battery-stop' }
+        $curLimit = if ($t.Settings.ExecutionTimeLimit) { [string]$t.Settings.ExecutionTimeLimit } else { 'PT0S' }
+        if ($curLimit -ne $wantLimit) { $why += 'exec-limit' }
+        # IgnoreNew on the updater: a stuck run may not queue a second one.
+        if ($isUpdater -and ([string]$t.Settings.MultipleInstances -ne 'IgnoreNew')) { $why += 'instances' }
 
-      $triggers = @($t.Triggers)
-      $needLogon = $false
-      if ($name -eq 'GramNode') {
-        $hasLogon = $false
-        foreach ($tr in $triggers) {
-          if ($tr.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger') { $hasLogon = $true }
+        $triggers = @($t.Triggers)
+        $needLogon = $false
+        if (-not $isUpdater) {
+          $hasLogon = $false
+          foreach ($tr in $triggers) {
+            if ($tr.CimClass.CimClassName -eq 'MSFT_TaskLogonTrigger') { $hasLogon = $true }
+          }
+          if (-not $hasLogon) { $needLogon = $true; $why += 'no-logon-trigger' }
         }
-        if (-not $hasLogon) { $needLogon = $true; $why += 'no-logon-trigger' }
+        if ($why.Count -eq 0) { return 'ok' }
+
+        $t.Settings.DisallowStartIfOnBatteries = $false
+        $t.Settings.StopIfGoingOnBatteries = $false
+        $t.Settings.ExecutionTimeLimit = $wantLimit
+        if ($isUpdater) { $t.Settings.MultipleInstances = 'IgnoreNew' }
+        if ($needLogon) { $triggers += (New-ScheduledTaskTrigger -AtLogOn) }
+
+        Set-ScheduledTask -TaskName $name -Settings $t.Settings -Trigger $triggers -ErrorAction Stop | Out-Null
+        return "repaired|$name[$($why -join '+')]"
+      } catch {
+        return "error|$name|$($_.Exception.Message)"
       }
+    }
 
-      if ($why.Count -eq 0) { continue }
-
-      $t.Settings.DisallowStartIfOnBatteries = $false
-      $t.Settings.StopIfGoingOnBatteries = $false
-      $t.Settings.ExecutionTimeLimit = $wantLimit
-      if ($needLogon) { $triggers += (New-ScheduledTaskTrigger -AtLogOn) }
-
-      Set-ScheduledTask -TaskName $name -Settings $t.Settings -Trigger $triggers -ErrorAction Stop | Out-Null
-      $repaired += "$name[$($why -join '+')]"
-      Write-Host "repaired scheduled task $name ($($why -join ', '))" -ForegroundColor Green
-    } catch {
-      # ACCESS DENIED IS THE EXPECTED FAILURE, NOT AN ANOMALY.
-      #
-      # Tasks in the root folder can only be modified with elevation, and this
-      # updater runs S4U / RunLevel Limited -- deliberately, because a
-      # background updater must never raise a UAC prompt. So on an existing
-      # node the settings CANNOT be repaired from here. Say so precisely and
-      # record it, because "this node repaired itself" and "this node needs a
-      # re-install to survive being unplugged" are different facts and the
-      # fleet has to be able to count them separately.
-      if ($_.Exception.Message -match 'Access is denied') {
+    if ($r.TimedOut) {
+      Write-Host "note: the scheduler did not answer for task $name in time - skipped" -ForegroundColor Gray
+      continue
+    }
+    $line = [string](@($r.Output) | Select-Object -Last 1)
+    if ($line -like 'repaired|*') {
+      $repaired += ($line -split '\|', 3)[1]
+      Write-Host "repaired scheduled task $name" -ForegroundColor Green
+    } elseif ($line -like 'error|*') {
+      $msg = ($line -split '\|', 3)[2]
+      # ACCESS DENIED IS THE EXPECTED FAILURE, NOT AN ANOMALY. Tasks in the root
+      # folder can only be modified with elevation, and this updater runs
+      # Limited on purpose. On an existing node the settings cannot be repaired
+      # from here; the daemon's stale-run reaper and the Run-key entry still
+      # cover it, and the fleet counts it separately.
+      if ($msg -match 'Access is denied') {
         $script:NeedsElevation = $true
         Write-Host "task ${name} needs elevation to repair -- using the logon-startup entry instead" -ForegroundColor Yellow
       } else {
-        Write-Host "note: could not repair task ${name}: $($_.Exception.Message)" -ForegroundColor Gray
+        Write-Host "note: could not repair task ${name}: $msg" -ForegroundColor Gray
       }
     }
   }
@@ -542,7 +585,7 @@ function Invoke-EpndUpdate {
     # start a task that is not running costs nothing and closes the hole.
     if (-not (Get-Process epnd -ErrorAction SilentlyContinue)) {
       Write-Host "epnd is not running and the binary is current - starting it" -ForegroundColor Yellow
-      Start-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+      Invoke-Schtasks -Verb run -TaskName $taskName | Out-Null
       Start-Sleep -Seconds 5
       if (Get-Process epnd -ErrorAction SilentlyContinue) {
         Write-UpdaterState -Bin $bin -Asset $asset -Action 'restarted_absent_daemon' -Behind $false
@@ -557,7 +600,7 @@ function Invoke-EpndUpdate {
       Write-Host "epnd on disk is $onDisk but the running daemon is $running - restarting onto the installed build" -ForegroundColor Yellow
       Get-Process epnd -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
       Start-Sleep -Seconds 2
-      Start-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+      Invoke-Schtasks -Verb run -TaskName $taskName | Out-Null
       Start-Sleep -Seconds 3
       if (Get-Process epnd -ErrorAction SilentlyContinue) {
         Write-UpdaterState -Bin $bin -Asset $asset -Action 'restarted_onto_installed_build' -Behind $false
@@ -652,7 +695,7 @@ function Invoke-EpndUpdate {
   # install.ps1 registers ('GramNode'); it used to be 'EPNDaemon' here, so this
   # standalone script stopped the WRONG task entirely on a real install.
   $taskName = "GramNode"
-  Stop-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+  Invoke-Schtasks -Verb end -TaskName $taskName | Out-Null
 
   # Stop-ScheduledTask does NOT reliably kill epnd.exe: the task launches it via a
   # cmd.exe wrapper, so epnd.exe is a GRANDCHILD that gets orphaned and keeps the
@@ -698,7 +741,7 @@ function Invoke-EpndUpdate {
       # deferral, not a fault - but the fleet still needs to know the machine is
       # stuck on an old version for a reason a person can act on.
       Write-UpdateFailure -Dest $dest -Reason $reason -RolledBack $true
-      Start-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+      Invoke-Schtasks -Verb run -TaskName $taskName | Out-Null
       return 0
     }
   }
@@ -731,13 +774,13 @@ function Invoke-EpndUpdate {
     # Restart either way. A rolled-back node runs the old build; a node with no
     # binary fails to start and says so, which is still better than a task that
     # was never asked to run.
-    Start-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+    Invoke-Schtasks -Verb run -TaskName $taskName | Out-Null
     return 1
   }
   Remove-Item $old -Force -ErrorAction SilentlyContinue
   Write-Host "updated epnd from $tag" -ForegroundColor Green
 
-  Start-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue
+  Invoke-Schtasks -Verb run -TaskName $taskName | Out-Null
   Write-UpdaterState -Bin $bin -Asset $asset -Action 'updated' -Behind $false
   }
 
