@@ -505,8 +505,8 @@ jobs:
         # 7 Dec 2026 with no tester group while this step still showed green.
         # A venv of its own; a failure is a visible warning, never silent.
         run: |
-          python3 -m venv "$RUNNER_TEMP/asc" && "$RUNNER_TEMP/asc/bin/pip" install -q "pyjwt[crypto]" requests \r
-            && "$RUNNER_TEMP/asc/bin/python" .release-tools-repo/.github/ios_testers.py \r
+          python3 -m venv "$RUNNER_TEMP/asc" && "$RUNNER_TEMP/asc/bin/pip" install -q "pyjwt[crypto]" requests \
+            && "$RUNNER_TEMP/asc/bin/python" .release-tools-repo/.github/ios_testers.py \
             || { echo "::warning title=TestFlight testers::$BUNDLE_ID got no internal tester group (see this step's log)"; exit 1; }
 
       # THE RELEASES PAGE LISTS iOS LIKE EVERY OTHER PLATFORM: the same
@@ -606,7 +606,9 @@ jobs:
           set -uo pipefail
           rm -f ios/epnd_ios/ios/libepnd.a
           (cd ios && { pod install || pod install --repo-update; }) > "$RUNNER_TEMP/sim-pods.log" 2>&1 || { echo "simulator pods did not resolve"; exit 1; }
-          mapfile -d '' -t DEFINES < "$RUNNER_TEMP/defines.bin"
+          # macOS bash is 3.2: no mapfile (13 Dec 2026, exit 127). Read the NUL-separated defines by hand.
+          DEFINES=()
+          while IFS= read -r -d '' d; do DEFINES+=("$d"); done < "$RUNNER_TEMP/defines.bin"
           flutter build ios --simulator --debug --no-codesign "${DEFINES[@]}" \
             --build-name "$(date -u +%y.%-m.%-d)" --build-number "$((1000 + ${{ github.run_number }}))" > "$RUNNER_TEMP/sim-build.log" 2>&1 \
             || { echo "simulator build failed (log kept on the runner)"; exit 1; }
