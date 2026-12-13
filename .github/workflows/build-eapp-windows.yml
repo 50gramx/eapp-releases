@@ -311,6 +311,18 @@ jobs:
           printf '{"build_id": %s, "brand": "%s"}\n' "${{ github.run_number }}" "${{ steps.brand.outputs.brand_id }}" > assets/build_info.json
           cat assets/build_info.json
 
+      # The brand's own executable name (the resolver's windows_binary_name:
+      # brand.windows.binary-name, else the brand id), not the shared eapp_live.
+      - name: Per-brand Windows executable name
+        shell: pwsh
+        run: |
+          $f = "windows/CMakeLists.txt"
+          $c = [IO.File]::ReadAllText($f)
+          $n = [regex]::Replace($c, '(?m)^set\(BINARY_NAME "[^"]*"\)', 'set(BINARY_NAME "${{ steps.brand.outputs.windows_binary_name }}")')
+          if ($n -eq $c) { throw "BINARY_NAME line not found in $f" }
+          [IO.File]::WriteAllText($f, $n)
+          Select-String -Path $f -Pattern '^set\(BINARY_NAME' | ForEach-Object { $_.Line }
+
       - name: Build Windows App
         shell: pwsh
         run: |
