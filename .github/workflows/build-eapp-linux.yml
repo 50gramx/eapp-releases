@@ -218,6 +218,15 @@ jobs:
       - name: Ensure Linux desktop project structure
         run: flutter create --platforms=linux . --no-overwrite
 
+      # The brand's own GTK application id (the resolver's linux_application_id:
+      # brand.linux.application-id, else the brand's Android id), not flutter's
+      # shared com.example default. Fails the build if the template line is not found.
+      - name: Per-brand Linux application id
+        run: |
+          set -euo pipefail
+          sed -i -E "s|^set\(APPLICATION_ID .*\)$|set(APPLICATION_ID \"${{ steps.brand.outputs.linux_application_id }}\")|" linux/CMakeLists.txt
+          grep -E '^set\(APPLICATION_ID "${{ steps.brand.outputs.linux_application_id }}"\)$' linux/CMakeLists.txt
+
       # ONE PLUGIN'S HEADER, NOT OUR CODE (22 Nov). Every Linux build since at
       # least 19 Nov failed compiling flutter_secure_storage_linux's bundled
       # json.hpp: the runner's newer clang flags `operator "" _json` as
@@ -485,6 +494,15 @@ jobs:
 
       - name: Ensure Linux desktop project structure
         run: flutter create --platforms=linux . --no-overwrite
+
+      # The brand's own GTK application id (the resolver's linux_application_id:
+      # brand.linux.application-id, else the brand's Android id), not flutter's
+      # shared com.example default. Fails the build if the template line is not found.
+      - name: Per-brand Linux application id
+        run: |
+          set -euo pipefail
+          sed -i -E "s|^set\(APPLICATION_ID .*\)$|set(APPLICATION_ID \"${{ steps.brand.outputs.linux_application_id }}\")|" linux/CMakeLists.txt
+          grep -E '^set\(APPLICATION_ID "${{ steps.brand.outputs.linux_application_id }}"\)$' linux/CMakeLists.txt
 
       # ONE PLUGIN'S HEADER, NOT OUR CODE (22 Nov). Every Linux build since at
       # least 19 Nov failed compiling flutter_secure_storage_linux's bundled
