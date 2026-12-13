@@ -595,6 +595,8 @@ jobs:
             # id at run time (BrandConfig.adoptNativeIdentity), so the compiled
             # Dart is the same for every brand. Only the applicationId differs.
             export ANDROID_APPLICATION_ID="$(cat "$RUNNER_TEMP/appid-$which.txt")"
+            # The launcher label is the brand display name, as in the release build (ANDROID_APP_LABEL).
+            export ANDROID_APP_LABEL="$(python3 -c "import json,sys;print(json.load(open(sys.argv[1])).get('brand_display_name',''))" "$RUNNER_TEMP/brand-$which.json")"
             flutter build apk --release
             cp build/app/outputs/flutter-apk/app-release.apk "$RUNNER_TEMP/app-$which.apk"
             python3 .releases/.github/scripts/apk_hashes.py "$RUNNER_TEMP/app-$which.apk" "$RUNNER_TEMP/hash-$which.txt"
