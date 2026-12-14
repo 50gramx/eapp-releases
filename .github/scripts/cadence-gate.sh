@@ -74,7 +74,9 @@ plan() {
 dispatch() { # BRAND PLATFORM CHANNEL ALSO
   local wf="build-eapp-$2.yml"
   echo "-> $wf brand_id=$1 channel=$3 also=${4:-none} (action=$ACTION any_promotions=$ANY)"
-  if [ "$2" = web ]; then
+  if [ "$2" = web ] || [ "$2" = ios ]; then
+    # web and ios take no also_channels (ios builds on its own 15-minute schedule;
+    # sending it failed every iOS dispatch with HTTP 422 and the cadence run, 13 Dec 2026).
     gh workflow run "$wf" -f brand_id="$1" -f release_channel="$3" || failed=$((failed + 1))
   else
     gh workflow run "$wf" -f brand_id="$1" -f release_channel="$3" -f also_channels="$4" || failed=$((failed + 1))
