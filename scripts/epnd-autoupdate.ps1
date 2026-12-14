@@ -36,14 +36,19 @@ $RunDeadline  = (Get-Date).AddSeconds(480)
 $SelfDeadline = (Get-Date).AddSeconds(570)
 
 function Invoke-Bounded {
-  param([string]$Uri, [string]$OutFile, [int]$MaxSeconds, [int]$Attempts, [datetime]$Deadline)
+  param([string]$Uri, [string]$OutFile, [int]$MaxSeconds, [int]$Attempts, [datetime]$Deadline, [switch]$Resume)
   $curl = Join-Path $env:SystemRoot 'System32\curl.exe'
   if (-not (Test-Path $curl)) { throw 'curl.exe is not available; refusing an unbounded download' }
   for ($i = 1; $i -le $Attempts; $i++) {
     $left = [int][math]::Floor(($Deadline - (Get-Date)).TotalSeconds)
     $cap = [math]::Min($MaxSeconds, $left)
     if ($cap -lt 10) { throw "no time left in this run for $Uri" }
-    & $curl --fail --silent --show-error --location --connect-timeout 20 --max-time $cap --output $OutFile $Uri
+    if ($Resume) {
+      # Continue a part kept from an earlier run: a slow link finishes over several runs.
+      & $curl --fail --silent --show-error --location --connect-timeout 20 --max-time $cap --continue-at - --output $OutFile $Uri
+    } else {
+      & $curl --fail --silent --show-error --location --connect-timeout 20 --max-time $cap --output $OutFile $Uri
+    }
     if ($LASTEXITCODE -eq 0) { return }
     if ($i -lt $Attempts) { Start-Sleep -Seconds 5 }
   }
@@ -678,17 +683,36 @@ function Invoke-EpndUpdate {
     Copy-Item -Path $stagedPath -Destination (Join-Path $tmp 'epnd.exe') -Force -ErrorAction Stop
     Write-Host "this build is already staged - reusing it, no download" -ForegroundColor Gray
   } else {
+  # THE DOWNLOAD RESUMES ACROSS RUNS (14 Dec 2026). On a slow link a 90 MB binary did
+  # not finish inside one run's deadline, the temp folder went with the run, and every
+  # run started again from zero: the PC stayed on an old build for hours. The part is
+  # kept in EPN home, named by the build it is for, and each run continues it.
+  $partHome = Get-EpnHome
+  $part = if ($partHome -and (Test-Path $partHome)) { Join-Path $partHome ("update-download-" + $want.Substring(0, 16) + ".part") } else { $null }
+  if ($part) {
+    Get-ChildItem -Path $partHome -Filter 'update-download-*.part' -ErrorAction SilentlyContinue |
+      Where-Object { $_.FullName -ne $part } | Remove-Item -Force -ErrorAction SilentlyContinue
+  }
   try {
     Write-Step 'download'
-    Invoke-Bounded -Uri "$base/$asset" -OutFile (Join-Path $tmp 'epnd.exe') -MaxSeconds $BigTimeout -Attempts 3 -Deadline $RunDeadline
+    if ($part) {
+      $done = (Test-Path $part) -and ((Get-FileHash -Path $part -Algorithm SHA256 -ErrorAction SilentlyContinue).Hash.ToLower() -eq $want.ToLower())
+      if (-not $done) {
+        Invoke-Bounded -Uri "$base/$asset" -OutFile $part -MaxSeconds $BigTimeout -Attempts 3 -Deadline $RunDeadline -Resume
+      }
+      Copy-Item -Path $part -Destination (Join-Path $tmp 'epnd.exe') -Force -ErrorAction Stop
+    } else {
+      Invoke-Bounded -Uri "$base/$asset" -OutFile (Join-Path $tmp 'epnd.exe') -MaxSeconds $BigTimeout -Attempts 3 -Deadline $RunDeadline
+    }
   } catch {
-    Write-Error "download failed: $_"
+    Write-Error "download failed (kept for the next run): $_"
     return 1
   }
   }
 
   $got = (Get-FileHash -Path (Join-Path $tmp 'epnd.exe') -Algorithm SHA256 -ErrorAction Stop).Hash.ToLower()
   if ($got -ne $want.ToLower()) {
+    if ($part) { Remove-Item -Path $part -Force -ErrorAction SilentlyContinue } # a bad part starts again
     Write-Error "checksum mismatch (want $want got $got)"
     return 1
   }
