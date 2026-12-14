@@ -342,6 +342,20 @@ function Get-EpnHome {
   return (Join-Path $env:USERPROFILE '.epn')
 }
 
+# Write-Step leaves a breadcrumb: the step this run is on, and when it got there.
+# A run the scheduler kills at its 20-minute limit writes no state and runs no
+# finally, so without this nobody can tell where it stalled (14 Dec 2026: three
+# runs in a row on one PC ended 267014 with nothing written).
+function Write-Step {
+  param([string]$Step)
+  try {
+    $h = Get-EpnHome
+    if (-not (Test-Path $h)) { return }
+    $line = ('{{"step":"{0}","at":"{1}","pid":{2}}}' -f $Step, (Get-Date).ToUniversalTime().ToString('o'), $PID)
+    [System.IO.File]::WriteAllText((Join-Path $h 'updater-progress.json'), $line)
+  } catch { }
+}
+
 # Get-BinVersion asks the binary on disk what it is. "epnd version" prints
 # "epnd <sha>"; anything else - an older build, a binary that will not run on
 # this machine - yields the empty string, reported as unknown rather than
@@ -508,6 +522,7 @@ $taskName = 'GramNode'
 $sums = "$base/checksums.txt"
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("epnd-update-" + [System.Guid]::NewGuid())
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
+Write-Step 'start'
 
 # BEFORE the network, and before any early exit: a node whose tasks are broken
 # needs repairing whether or not a new binary exists, and whether or not GitHub
@@ -543,6 +558,7 @@ function Get-StagedBuild {
 }
 
 function Invoke-EpndUpdate {
+  Write-Step 'checksums'
   # Fetch the latest checksum
   try {
     Invoke-Bounded -Uri $sums -OutFile (Join-Path $tmp 'checksums.txt') -MaxSeconds $SmallTimeout -Attempts 2 -Deadline $RunDeadline
@@ -566,6 +582,7 @@ function Invoke-EpndUpdate {
   }
 
   $want = ($line.Line -split '\s+')[0]
+  Write-Step 'compare'
 
   # Compare against installed binary
   if (Test-Path $bin) {
@@ -654,6 +671,7 @@ function Invoke-EpndUpdate {
   # in 6.0), so the loop is written out. Three attempts, five seconds apart,
   # matching the .sh exactly -- two updaters that disagree about how hard to try
   # are two different products.
+  Write-Step 'staged-check'
   $stagedPath = Get-StagedBuild -Want $want -Bin $bin
   if ($stagedPath) {
     # Downloaded, verified and staged by an earlier run: a local copy, no network.
@@ -661,6 +679,7 @@ function Invoke-EpndUpdate {
     Write-Host "this build is already staged - reusing it, no download" -ForegroundColor Gray
   } else {
   try {
+    Write-Step 'download'
     Invoke-Bounded -Uri "$base/$asset" -OutFile (Join-Path $tmp 'epnd.exe') -MaxSeconds $BigTimeout -Attempts 3 -Deadline $RunDeadline
   } catch {
     Write-Error "download failed: $_"
@@ -711,6 +730,7 @@ function Invoke-EpndUpdate {
   } elseif ($pendingSince -and (Test-Path $pendingSince)) {
     Remove-Item -Path $pendingSince -Force -ErrorAction SilentlyContinue
   }
+  Write-Step 'handover-or-swap'
   if ((Test-DaemonAnswering) -and -not $stagedStale) {
     if (Write-StagedUpdate -Verified (Join-Path $tmp 'epnd.exe') -Bin $bin -Version $want -Sha256 $got) {
       Write-UpdaterState -Bin $bin -Asset $asset -Action 'handover_pending' -Behind $false
@@ -729,6 +749,7 @@ function Invoke-EpndUpdate {
   # install.ps1 registers ('GramNode'); it used to be 'EPNDaemon' here, so this
   # standalone script stopped the WRONG task entirely on a real install.
   $taskName = "GramNode"
+  Write-Step 'hard-swap'
   Invoke-Schtasks -Verb end -TaskName $taskName | Out-Null
 
   # Stop-ScheduledTask does NOT reliably kill epnd.exe: the task launches it via a
@@ -832,9 +853,11 @@ try {
 } finally {
   $sumsFile = Join-Path $tmp 'checksums.txt'
   if (Test-Path $sumsFile) {
+    Write-Step 'self-update'
     Update-Self -Base $base -SumsPath $sumsFile -Tmp $tmp
   }
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
 }
+Write-Step "done rc=$rc"
 exit $rc
 
