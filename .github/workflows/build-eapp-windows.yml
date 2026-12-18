@@ -366,7 +366,7 @@ jobs:
         run: |
           choco install -y innosetup
           $isccArgs = @(
-            '/DMyAppExeName=eapp_live.exe',
+            "/DMyAppExeName=${{ steps.brand.outputs.windows_binary_name }}.exe",
             "/DMyAppVersion=$env:APP_VERSION",
             "/DMyAppName=$env:INSTALLER_APP_NAME_VALUE",
             "/DMyOutputBaseFilename=$env:INSTALLER_OUTPUT_NAME_VALUE",
