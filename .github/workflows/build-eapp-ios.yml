@@ -249,13 +249,19 @@ jobs:
             test -n "$GID_PREFIX" || { echo "the brand's google-client-id is not an iOS client id"; exit 1; }
             /usr/libexec/PlistBuddy -c "Add :GIDClientID string $GOOGLE_IOS_CLIENT_ID" "$P"
           fi
-          if [ "${BRAND_ID:-}" = "evo" ] || [ -n "$GID_PREFIX" ]; then
+          # The sign-in holder (Identity, sign-in-holder in its brand contract) registers
+          # fiftygramxidentity, so the other store apps can ask iOS whether it is installed.
+          if [ "${BRAND_ID:-}" = "evo" ] || [ "${BRAND_ID:-}" = "identity" ] || [ -n "$GID_PREFIX" ]; then
             /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" "$P" 2>/dev/null || true
             /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0 dict" "$P" 2>/dev/null || true
             /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" "$P" 2>/dev/null || true
             N=0
             if [ "${BRAND_ID:-}" = "evo" ]; then
               /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:$N string fiftygramx" "$P"
+              N=$((N + 1))
+            fi
+            if [ "${BRAND_ID:-}" = "identity" ]; then
+              /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:$N string fiftygramxidentity" "$P"
               N=$((N + 1))
             fi
             if [ -n "$GID_PREFIX" ]; then
