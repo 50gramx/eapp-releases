@@ -373,6 +373,9 @@ function readReleaseMetadata(metadataRoot) {
 // current builds were fetched, and never a number it did not read.
 const assetFacts = new Map();
 
+// Screens found on releases, newest release first (the API's order).
+const releaseScreens = [];
+
 async function readGitHubReleaseMetadata(repo, token) {
   if (!repo) return [];
   const releases = [];
@@ -402,7 +405,16 @@ async function readGitHubReleaseMetadata(repo, token) {
         headers: token ? { Authorization: `Bearer ${token}` } : undefined,
       });
       if (!assetResponse.ok) continue;
-      releases.push(await assetResponse.json());
+      const metadata = await assetResponse.json();
+      releases.push(metadata);
+      // Screens the platform's build published next to its binary:
+      // screen-<platform>-<device>[-n].png (see .github/scripts/publish-screens.sh).
+      for (const item of release.assets || []) {
+        const m = /^screen-([a-z0-9]+)-([a-z0-9]+)(?:-(\d+))?\.(?:png|jpe?g|webp)$/.exec(item.name);
+        const brandId = metadata.brandId || metadata.product;
+        if (!m || !brandId) continue;
+        releaseScreens.push({ brandId, platform: m[1], device: m[2], n: Number(m[3] || 0), src: item.browser_download_url, capturedAt: item.updated_at || '', from: release.html_url || '' });
+      }
     }
     url = nextLink(response.headers.get('link'));
   }
@@ -497,6 +509,22 @@ for (const release of releases) {
     products.push(byBrand.get(brandId));
   }
   byBrand.get(brandId).releases.push(release);
+}
+
+// Per-platform screens: for each brand, platform, device and slot the newest
+// release's copy, after the contract's and the web captures. Private brands
+// publish none (this catalog and its assets are public).
+const seenScreens = new Set();
+for (const shot of releaseScreens) {
+  const product = byBrand.get(shot.brandId);
+  if (!product || product.distribution === 'private') continue;
+  const key = [shot.brandId, shot.platform, shot.device, shot.n].join('|');
+  if (seenScreens.has(key)) continue;
+  seenScreens.add(key);
+  (product.media = product.media || []).push({
+    type: 'image', src: shot.src, source: 'release', platform: shot.platform, device: shot.device,
+    capturedAt: shot.capturedAt, from: shot.from, frame: /^(iphone|phone|android)/.test(shot.device) ? 'phone' : 'desktop',
+  });
 }
 
 for (const product of products) {

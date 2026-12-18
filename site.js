@@ -266,7 +266,9 @@ function gallery(product) {
   for (const m of product.media || []) {
     const note = m.source === "captured"
       ? `Captured automatically from ${esc(hostOf(m.from))}${m.capturedAt ? `, ${esc(new Date(m.capturedAt).toLocaleDateString())}` : ""}`
-      : "";
+      : m.source === "release"
+        ? `${esc(m.platform)} ${esc(m.device)}, from the build${m.capturedAt ? `, ${esc(new Date(m.capturedAt).toLocaleDateString())}` : ""}`
+        : "";
     items.push(`<figure class="shot shot--${esc(m.frame || "desktop")}"><a href="${esc(m.src)}" target="_blank" rel="noopener"><img src="${esc(m.src)}" alt="${esc(product.displayName)} screen" loading="lazy"></a>${note ? `<figcaption>${note}</figcaption>` : ""}</figure>`);
   }
   return items.length ? `<div class="gallery" role="list">${items.join("")}</div>` : "";
