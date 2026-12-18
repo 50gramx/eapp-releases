@@ -628,3 +628,14 @@ jobs:
           path: ${{ runner.temp }}/sim-${{ matrix.brand }}
           if-no-files-found: warn
           retention-days: 30
+
+      # The same screens go on the brand's iOS release (screen-ios-<device>.png), so
+      # the releases page shows them for iPhone and iPad (19 Dec 2026). The tag
+      # exists since "Publish" above. Never fails the build.
+      - name: Publish the simulator screenshots to the release
+        if: always() && (matrix.brand == 'portfolio' || matrix.brand == 'identity')
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: bash "$GITHUB_WORKSPACE/.validate-tools/.github/scripts/publish-screens.sh" "$BRAND_ID-ios-latest" ios "$RUNNER_TEMP/sim-$BRAND_ID"

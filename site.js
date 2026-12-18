@@ -263,7 +263,8 @@ function gallery(product) {
       ? `<figure class="shot shot--video"><iframe src="https://www.youtube-nocookie.com/embed/${esc(yt[1])}" title="${esc(product.displayName)} video" loading="lazy" allow="encrypted-media; picture-in-picture" allowfullscreen></iframe></figure>`
       : `<figure class="shot shot--video"><video src="${esc(video)}" controls preload="metadata" playsinline></video></figure>`);
   }
-  for (const m of product.media || []) {
+  // A build's own screens show only for the platform picked; the brand's and the web captures always.
+  for (const m of (product.media || []).filter((x) => x.source !== "release" || x.platform === state.device)) {
     const note = m.source === "captured"
       ? `Captured automatically from ${esc(hostOf(m.from))}${m.capturedAt ? `, ${esc(new Date(m.capturedAt).toLocaleDateString())}` : ""}`
       : m.source === "release"
