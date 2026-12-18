@@ -150,6 +150,8 @@ jobs:
     needs: check
     if: needs.check.outputs.should_build == 'true'
     runs-on: ubuntu-latest
+    # A hung setup step held a whole release for 70+ min on 18 Dec; tests alone are capped at 20m.
+    timeout-minutes: 45
     env:
       GOPRIVATE: 'github.com/50gramx/*,epn.io/*'
     steps:
