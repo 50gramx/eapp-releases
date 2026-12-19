@@ -251,11 +251,18 @@ jobs:
           fi
           # The sign-in holder (Identity, sign-in-holder in its brand contract) registers
           # fiftygramxidentity, so the other store apps can ask iOS whether it is installed.
-          if [ "${BRAND_ID:-}" = "evo" ] || [ "${BRAND_ID:-}" = "identity" ] || [ -n "$GID_PREFIX" ]; then
+          # EVERY APP REGISTERS ITS OWN fiftygramx-<brand> (19 Dec 2026): the Identity app's
+          # answer comes back app to app on the caller's return_to.app_scheme
+          # (fiftygramx-<brand>://handoff, which the holder's gram checks belongs to the
+          # caller). Portfolio sent fiftygramx-portfolio but never registered it, so the
+          # answer had no way back except the website.
+          if [ -n "${BRAND_ID:-}" ]; then
             /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" "$P" 2>/dev/null || true
             /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0 dict" "$P" 2>/dev/null || true
             /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" "$P" 2>/dev/null || true
             N=0
+            /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:$N string fiftygramx-$BRAND_ID" "$P"
+            N=$((N + 1))
             if [ "${BRAND_ID:-}" = "evo" ]; then
               /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:$N string fiftygramx" "$P"
               N=$((N + 1))
