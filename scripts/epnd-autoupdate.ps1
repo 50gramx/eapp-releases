@@ -347,6 +347,22 @@ function Get-EpnHome {
   return (Join-Path $env:USERPROFILE '.epn')
 }
 
+# Get-AdoptionDue returns when the daemon will adopt the build it has staged: the
+# "due" field (unix seconds) it writes into update-adoptions.json
+# (internal/selfupdate/adopt.go). $null when there is none (no wait in progress,
+# or a daemon without the field), and the grace then runs from the first stage.
+function Get-AdoptionDue {
+  param([string]$EpnHome)
+  if (-not $EpnHome) { return $null }
+  $p = Join-Path $EpnHome 'update-adoptions.json'
+  if (-not (Test-Path $p)) { return $null }
+  try {
+    $secs = [long]((Get-Content $p -Raw | ConvertFrom-Json).due)
+    if ($secs -gt 0) { return [DateTimeOffset]::FromUnixTimeSeconds($secs).LocalDateTime }
+  } catch {}
+  return $null
+}
+
 # Write-Step leaves a breadcrumb: the step this run is on, and when it got there.
 # A run the scheduler kills at its 20-minute limit writes no state and runs no
 # finally, so without this nobody can tell where it stalled (14 Dec 2026: three
@@ -749,7 +765,13 @@ function Invoke-EpndUpdate {
     } elseif ($pendingSince) {
       $firstAt.ToString('o') | Set-Content -Path $pendingSince -Encoding ASCII
     }
-    $age = (Get-Date) - $firstAt
+    # THE DAEMON'S ADOPTION WAIT COMES FIRST (see Get-AdoptionDue): a daemon that
+    # is holding a staged build for its settle window is not hung. The grace starts
+    # when that wait ends, the later of the first ask and the daemon's deadline.
+    $graceFrom = $firstAt
+    $due = Get-AdoptionDue $epnHome
+    if ($null -ne $due -and $due -gt $graceFrom) { $graceFrom = $due }
+    $age = (Get-Date) - $graceFrom
     if ($age.TotalMinutes -ge $handoverGraceMinutes) { $stagedStale = $true }
   } elseif ($pendingSince -and (Test-Path $pendingSince)) {
     Remove-Item -Path $pendingSince -Force -ErrorAction SilentlyContinue

@@ -1068,6 +1068,13 @@ daemon_ruled_itself_out() {
   grep -q "\"version\"[[:space:]]*:[[:space:]]*\"$1\"" "$_b" 2>/dev/null
 }
 
+# adoption_due_epoch prints the unix time at which the daemon will adopt the build
+# it has staged, as the daemon wrote it: "due" in update-adoptions.json. Nothing
+# is printed when there is none (no wait in progress, or a daemon without the field).
+adoption_due_epoch() {
+  sed -n 's/.*"due":\([0-9][0-9]*\).*/\1/p' "$(epnd_home)/update-adoptions.json" 2>/dev/null | head -n 1
+}
+
 staged_is_stale() {
   _home=$(epnd_home)
   # A sidecar must still be pending for a timeout to mean anything: once the
@@ -1081,7 +1088,19 @@ staged_is_stale() {
   if [ -z "$_f" ] || [ ! -f "$_f" ]; then
     _f="$_home/update-staged.json"
   fi
-  _age=$(( $(date +%s) - $(date -r "$_f" +%s 2>/dev/null || echo 0) ))
+  _from=$(date -r "$_f" +%s 2>/dev/null || echo 0)
+  # THE DAEMON'S ADOPTION WAIT COMES FIRST. A daemon that is holding a staged
+  # build for its settle window (internal/selfupdate/adopt.go) is not hung, so the
+  # grace starts only when that wait ends: the later of the first ask and the
+  # daemon's recorded deadline. No recorded deadline (no wait, or an older
+  # daemon) leaves the grace where it was, and a daemon that is dead or not
+  # answering never reaches this test (see the callers).
+  _due=$(adoption_due_epoch) || _due=""
+  case "$_due" in
+    ''|*[!0-9]*) ;;
+    *) if [ "$_due" -gt "$_from" ]; then _from="$_due"; fi ;;
+  esac
+  _age=$(( $(date +%s) - _from ))
   [ "$_age" -ge $(( HANDOVER_GRACE_MIN * 60 )) ]
 }
 
