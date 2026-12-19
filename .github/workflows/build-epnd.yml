@@ -421,6 +421,20 @@ jobs:
           cp epn-daemon/scripts/report-bootstrap-status.sh epn-daemon/dist/
           chmod +x epn-daemon/dist/epnd-linux-* epn-daemon/dist/epnd-darwin-* epn-daemon/dist/epnd-android-* || true
           git -C epn-daemon log --format=%H -n 500 > epn-daemon/dist/epnd-commits.txt
+          # release.json: what this release says about the commit it ships, the same
+          # as epn-daemon scripts/release.sh (selfupdate/urgent.go). A commit whose
+          # message has an "Urgent: <reason>" line is a crash or security fix. A gram
+          # honours that mark only with a release.json.sig by a pinned maintainer,
+          # which this workflow does not write (the pipeline holds no signing key),
+          # so until one is published every build here is read as routine.
+          COMMIT="$(git -C epn-daemon rev-parse HEAD)"
+          URGENT="$(git -C epn-daemon log -1 --format=%B HEAD | sed -n 's/^Urgent: *//p' | head -1)"
+          URGENT_JSON="${URGENT//\\/\\\\}"; URGENT_JSON="${URGENT_JSON//\"/\\\"}"
+          if [ -n "$URGENT" ]; then
+            printf '{"builds":[{"commit":"%s","urgent":"%s"}]}\n' "$COMMIT" "$URGENT_JSON" > epn-daemon/dist/release.json
+          else
+            printf '{"builds":[{"commit":"%s"}]}\n' "$COMMIT" > epn-daemon/dist/release.json
+          fi
           cd epn-daemon/dist
           for f in epnd-windows-amd64.exe epnd-linux-amd64 epnd-linux-arm64 epnd-darwin-amd64 epnd-darwin-arm64 \
                    epnd-android-arm64-v8a epnd-android-armeabi-v7a epnd-android-x86_64 epnd-android-arm64-v8a-identity-less epnd-android-armeabi-v7a-identity-less epnd-android-x86_64-identity-less \
@@ -428,7 +442,7 @@ jobs:
             [ -s "$f" ] || { echo "::error::$f is missing from the build"; exit 1; }
           done
           sha256sum epnd-* install.sh install.ps1 report-bootstrap-status.sh \
-            epn.wasm wasm_exec.js epn-shell.js geodata.js world-viewer.html > checksums.txt
+            epn.wasm wasm_exec.js epn-shell.js geodata.js world-viewer.html release.json > checksums.txt
           ls -la
       - name: Publish (rolling epnd-latest)
         env:
@@ -456,7 +470,7 @@ jobs:
           printf '%s\n' epnd-windows-amd64.exe epnd-linux-amd64 epnd-linux-arm64 epnd-darwin-amd64 epnd-darwin-arm64 \
             epnd-android-arm64-v8a epnd-android-armeabi-v7a epnd-android-x86_64 epnd-android-arm64-v8a-identity-less epnd-android-armeabi-v7a-identity-less epnd-android-x86_64-identity-less \
             install.sh install.ps1 report-bootstrap-status.sh epnd-autoupdate.sh epnd-autoupdate.ps1 \
-            epn.wasm wasm_exec.js epn-shell.js geodata.js world-viewer.html \
+            epn.wasm wasm_exec.js epn-shell.js geodata.js world-viewer.html release.json \
             | xargs -P 4 -I{} bash -c 'up "$1"' _ {}
           if [ -s ../upload-failed.txt ]; then
             echo "::error::assets not published after retries: $(tr '\n' ' ' < ../upload-failed.txt)"; exit 1
