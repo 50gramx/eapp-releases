@@ -18,17 +18,27 @@ name: Build iOS and iPadOS App
 # changed since its last build (data/last-built/<brand>-ios.json); checked
 # every 15 minutes, and on demand.
 #
-# BUILD ORDER AND UPLOAD BUDGET (20 Dec 2026). Apple's daily TestFlight upload
-# limit was reached on 19 Dec after a gram change rebuilt all 36 brands.
-#  - Brands are built in the order of .github/ios_priority.json (portfolio,
-#    identity, pay, evo), then alphabetically. Each brand has its own
-#    concurrency group, so builds of different brands run side by side and
-#    two builds of the same brand queue (never cancelled).
-#  - UPLOAD RULE (ios_brands.py): on a scheduled run, a brand whose ONLY change
-#    is the in-app gram, and which is not in the priority list, is built and
-#    published as its GitHub release .ipa but NOT uploaded to TestFlight. Any
-#    other rebuild uploads; a forced single-brand dispatch always uploads; a
-#    priority brand always uploads.
+# UPLOAD BUDGET (20 Dec 2026). Apple refused TestFlight uploads for the whole
+# account at 17:37 IST on 20 Dec ("Upload limit reached ... wait 1 day"), after
+# more than 150 uploads that day. The limit is learned from Apple's refusals,
+# never assumed: .github/apple_budget.py keeps a ledger of every upload's outcome
+# in data/upload-ledger/ios/, and .github/ios_brands.py decides each run from it:
+#  - HOLD: after a refusal, nothing is built or uploaded until Apple's stated wait
+#    has passed (a scheduled run builds nothing; a forced run fails, it does not
+#    restart Apple's clock).
+#  - ORDER: .github/ios_priority.json (portfolio, identity, pay, evo), then brands
+#    whose OWN contract or recipe changed, then brands whose only change is shared
+#    code (eapp-live or the in-app gram). Within a group, by usage: GitHub release
+#    download counts from data/catalog.json; alphabetical on ties.
+#  - SHARED CODE ONLY: such a brand uploads at most once per 24 h.
+#  - BUDGET: the nightly allowance per day is what Apple accepted before the last
+#    refusal, less the weekly/stable reserve (the busiest measured day of their
+#    uploads). Nightly stops when it is used; a brand left out is not built and its
+#    marker stays old, so the next run considers it again.
+#  - A refused upload is recorded (with Apple's wait) by the "Record the TestFlight
+#    upload outcome" step, which runs even when the upload failed.
+#  - Each brand has its own concurrency group, so builds of different brands run
+#    side by side and two builds of the same brand queue (never cancelled).
 #  - Scheduled runs use 3 of the 5 macOS runners (strategy.max-parallel), so
 #    two stay free; a forced single-brand dispatch is not limited.
 on:
@@ -517,8 +527,18 @@ jobs:
             <key>manageAppVersionAndBuildNumber</key><false/>
           </dict></plist>
           PLIST
-          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Runner.xcarchive" -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/export" "${AUTH[@]}" | tail -40
+          # Apple's answer is kept for the upload ledger (the step after this one).
+          # A refusal still fails the step, so the run is red, as before.
+          set +e
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Runner.xcarchive" -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/export" "${AUTH[@]}" > "$RUNNER_TEMP/upload.log" 2>&1
+          rc=$?
+          set -e
+          tail -40 "$RUNNER_TEMP/upload.log"
           rm -f "$KEY"
+          if [ "$rc" -ne 0 ]; then
+            echo "TestFlight upload failed (exit $rc); the outcome is in the upload ledger"
+            exit "$rc"
+          fi
           echo "uploaded: it shows in TestFlight once Apple has processed it (usually 5-30 min)"
 
       - name: Package .ipa
@@ -532,6 +552,44 @@ jobs:
           cp -R "$APP" Payload/
           zip -qry "$BRAND_ID-ios-unsigned.ipa" Payload
           ls -la "$BRAND_ID-ios-unsigned.ipa"
+
+      # THE UPLOAD LEDGER. Every upload's outcome is written as one file under
+      # data/upload-ledger/ios/ (.github/apple_budget.py) and pushed, whether Apple
+      # accepted it or refused it. A refusal's stated wait is what the next runs
+      # hold for (ios_brands.py). Runs even when the upload failed.
+      - name: Checkout eapp-releases (marker and upload ledger)
+        if: always()
+        uses: actions/checkout@v4
+        with:
+          path: .release-meta
+
+      - name: Record the TestFlight upload outcome (upload ledger)
+        if: always() && steps.upload.outcome != 'skipped'
+        env:
+          UPLOAD_OUTCOME: ${{ steps.upload.outcome }}
+        run: |
+          set -uo pipefail
+          if [ "$UPLOAD_OUTCOME" = "success" ]; then
+            OUTCOME=accepted
+          elif grep -q "Upload limit reached" "$RUNNER_TEMP/upload.log" 2>/dev/null; then
+            OUTCOME=refused
+          else
+            OUTCOME=failed
+          fi
+          echo "TestFlight upload for $BRAND_ID: $OUTCOME"
+          python3 .release-meta/.github/apple_budget.py record --root .release-meta/data/upload-ledger \
+            --platform ios --brand "$BRAND_ID" --channel "$RELEASE_CHANNEL" --outcome "$OUTCOME" \
+            --run-id "${{ github.run_id }}" --message-file "$RUNNER_TEMP/upload.log"
+          cd .release-meta
+          git config user.name "eutopia-ci"
+          git config user.email "ci@50gramx.com"
+          git add data/upload-ledger/ios
+          git commit -m "ci: ios upload $OUTCOME $BRAND_ID" || exit 0
+          for i in $(seq 1 6); do
+            git pull --rebase --autostash -q origin main || git rebase --abort || true
+            if git push -q origin HEAD:main; then exit 0; fi
+            sleep $((RANDOM % 4 + 2))
+          done
 
       # A NEW BRAND'S TESTERS: its App Store record starts with no TestFlight
       # group, so its builds reach nobody. Give it the account's internal
@@ -593,11 +651,6 @@ jobs:
             Install with Sideloadly or AltStore using your Apple ID. A free Apple ID runs it for 7 days.
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      - name: Checkout eapp-releases (marker)
-        uses: actions/checkout@v4
-        with:
-          path: .release-meta
 
       - name: Record this build
         env:

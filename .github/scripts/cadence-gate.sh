@@ -19,6 +19,13 @@
 # own check reports the real error. A failed `gh workflow run` is counted, and
 # the script fails at the end only if a dispatch failed.
 #
+# iOS IS NEVER DISPATCHED FROM HERE (20 Dec 2026). A dispatch with brand_id is a
+# FORCED iOS run, and a forced run uploads to TestFlight at once. The cadence sent
+# every iOS brand that way at 07:41 UTC (31 runs in a minute) and used Apple's daily
+# upload limit. build-eapp-ios.yml builds iOS on its own 15-minute schedule, through
+# the upload budget (.github/apple_budget.py, .github/ios_brands.py), so iOS pairs
+# are counted as skipped here.
+#
 # Inputs (environment): CHANNEL, ALSO (comma list), PAIRS_FILE (lines
 # "brand platform"), EAPP_DIR, CONTRACTS_DIR, EAPP_SHA, CONTRACTS_SHA,
 # EPND_STATE. Runs from the eapp-releases checkout root. GH_TOKEN for dispatch.
@@ -96,6 +103,10 @@ while read -r brand platform; do
         skipped=$((skipped + 1))
       fi
     done
+    continue
+  fi
+  if [ "$platform" = ios ]; then
+    skipped=$((skipped + 1))
     continue
   fi
   plan "$brand" "$platform" "$CHANNEL" "$ALSO_LIST"
