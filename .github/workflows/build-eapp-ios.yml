@@ -16,7 +16,21 @@ name: Build iOS and iPadOS App
 #
 # A brand is rebuilt when eapp-live, the contracts or the published iOS gram
 # changed since its last build (data/last-built/<brand>-ios.json); checked
-# every six hours, and on demand.
+# every 15 minutes, and on demand.
+#
+# BUILD ORDER AND UPLOAD BUDGET (20 Dec 2026). Apple's daily TestFlight upload
+# limit was reached on 19 Dec after a gram change rebuilt all 36 brands.
+#  - Brands are built in the order of .github/ios_priority.json (portfolio,
+#    identity, pay, evo), then alphabetically. Each brand has its own
+#    concurrency group, so builds of different brands run side by side and
+#    two builds of the same brand queue (never cancelled).
+#  - UPLOAD RULE (ios_brands.py): on a scheduled run, a brand whose ONLY change
+#    is the in-app gram, and which is not in the priority list, is built and
+#    published as its GitHub release .ipa but NOT uploaded to TestFlight. Any
+#    other rebuild uploads; a forced single-brand dispatch always uploads; a
+#    priority brand always uploads.
+#  - Scheduled runs use 3 of the 5 macOS runners (strategy.max-parallel), so
+#    two stay free; a forced single-brand dispatch is not limited.
 on:
   workflow_dispatch:
     inputs:
@@ -39,15 +53,12 @@ on:
 permissions:
   contents: write
 
-concurrency:
-  group: build-eapp-ios
-  cancel-in-progress: false
-
 jobs:
   check:
     runs-on: ubuntu-latest
     outputs:
       brands: ${{ steps.compare.outputs.brands }}
+      uploads: ${{ steps.compare.outputs.uploads }}
       any: ${{ steps.compare.outputs.any }}
       eapp_sha: ${{ steps.state.outputs.eapp_sha }}
       contracts_sha: ${{ steps.state.outputs.contracts_sha }}
@@ -107,11 +118,22 @@ jobs:
     needs: check
     if: needs.check.outputs.any == 'true'
     runs-on: macos-latest
+    # One brand's build at a time, but different brands in parallel. Never cancelled:
+    # a second build of the same brand waits for the first.
+    concurrency:
+      group: build-eapp-ios-${{ matrix.brand }}
+      cancel-in-progress: false
     strategy:
       fail-fast: false
+      # Scheduled full runs leave 2 of the 5 macOS runners free; a forced
+      # single-brand dispatch (one matrix entry) is not limited.
+      max-parallel: ${{ inputs.brand_id != '' && 5 || 3 }}
       matrix:
         brand: ${{ fromJSON(needs.check.outputs.brands) }}
     env:
+      # true = upload this brand to TestFlight (ios_brands.py's rule); false = the
+      # release .ipa only (a gram-only scheduled rebuild).
+      UPLOAD_TESTFLIGHT: ${{ fromJSON(needs.check.outputs.uploads)[matrix.brand] && 'true' || 'false' }}
       # App Store Connect API key (Admin), pasted by the account holder into this
       # repo's secrets. With it the build is signed and sent to TestFlight; without
       # it the unsigned .ipa below is all that comes out.
@@ -460,8 +482,22 @@ jobs:
       # So the archive is signed ad hoc ("-"): every bundle gets a valid seal,
       # no certificate, no profile, nothing created in the account; the export
       # then replaces every seal with the cloud-managed distribution one.
-      - name: Archive, sign and upload to TestFlight
+      # The archive is built whenever the signing key is set (no Apple call), so the
+      # release .ipa below is the same app whether or not this brand is uploaded.
+      - name: Archive (ad hoc sealed)
         if: env.ASC_KEY_ID != '' && env.ASC_ISSUER_ID != '' && env.ASC_KEY_P8 != ''
+        env:
+          TEAM_ID: ${{ steps.brand.outputs.ios_team_id }}
+        run: |
+          set -euo pipefail
+          xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner -configuration Release             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Runner.xcarchive" archive             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="-" AD_HOC_CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM="$TEAM_ID" PROVISIONING_PROFILE_SPECIFIER="" | tail -40
+
+      # SIGNED, TO TESTFLIGHT. Only when UPLOAD_TESTFLIGHT is true (see the header):
+      # the export signs the archive with the team's cloud-managed distribution
+      # certificate and uploads it. Skipped for a gram-only scheduled rebuild.
+      - name: Sign and upload to TestFlight
+        id: upload
+        if: env.ASC_KEY_ID != '' && env.ASC_ISSUER_ID != '' && env.ASC_KEY_P8 != '' && env.UPLOAD_TESTFLIGHT == 'true'
         env:
           TEAM_ID: ${{ steps.brand.outputs.ios_team_id }}
         run: |
@@ -469,7 +505,6 @@ jobs:
           KEY="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
           printf '%s\n' "$ASC_KEY_P8" > "$KEY"
           AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")
-          xcodebuild -workspace ios/Runner.xcworkspace -scheme Runner -configuration Release             -destination 'generic/platform=iOS' -archivePath "$RUNNER_TEMP/Runner.xcarchive" archive             CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY="-" AD_HOC_CODE_SIGNING_ALLOWED=YES CODE_SIGNING_REQUIRED=NO DEVELOPMENT_TEAM="$TEAM_ID" PROVISIONING_PROFILE_SPECIFIER="" | tail -40
           cat > "$RUNNER_TEMP/export.plist" <<PLIST
           <?xml version="1.0" encoding="UTF-8"?>
           <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -482,7 +517,7 @@ jobs:
             <key>manageAppVersionAndBuildNumber</key><false/>
           </dict></plist>
           PLIST
-          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Runner.xcarchive"             -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/export" "${AUTH[@]}" | tail -40
+          xcodebuild -exportArchive -archivePath "$RUNNER_TEMP/Runner.xcarchive" -exportOptionsPlist "$RUNNER_TEMP/export.plist" -exportPath "$RUNNER_TEMP/export" "${AUTH[@]}" | tail -40
           rm -f "$KEY"
           echo "uploaded: it shows in TestFlight once Apple has processed it (usually 5-30 min)"
 
@@ -509,7 +544,7 @@ jobs:
           sparse-checkout-cone-mode: false
 
       - name: TestFlight testers
-        if: env.ASC_KEY_ID != '' && env.ASC_ISSUER_ID != '' && env.ASC_KEY_P8 != ''
+        if: env.ASC_KEY_ID != '' && env.ASC_ISSUER_ID != '' && env.ASC_KEY_P8 != '' && env.UPLOAD_TESTFLIGHT == 'true'
         continue-on-error: true
         env:
           BUNDLE_ID: ${{ steps.brand.outputs.ios_bundle_id }}
@@ -613,6 +648,8 @@ jobs:
 
       - name: Simulator validation (iPhone and iPad)
         if: matrix.brand == 'portfolio' || matrix.brand == 'identity'
+        # Measured 23.1-23.8 min (runs 50541644609, 50526438298, 50549137720).
+        timeout-minutes: 35
         env:
           BUNDLE_ID: ${{ steps.brand.outputs.ios_bundle_id }}
         run: |
