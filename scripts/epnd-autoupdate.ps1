@@ -559,6 +559,26 @@ Write-FleetEvent -Dest $dest -Repaired $repaired -Started $started -NeedsElevati
 # decide anything, and a slow run ended at its deadline before it reached the
 # grace check that hard-swaps a handover nobody took up (2026-12-13: the staged
 # build sat for hours).
+# Get-InFlightBuild returns the build a partial download was started for, when it is not
+# the one installed: its checksum and the address it was downloaded from (kept beside the
+# part). $null when there is none.
+function Get-InFlightBuild {
+  param([string]$PartHome, [string]$Installed)
+  if (-not $PartHome -or -not (Test-Path $PartHome)) { return $null }
+  $parts = Get-ChildItem -Path $PartHome -Filter 'update-download-*.part' -ErrorAction SilentlyContinue |
+    Sort-Object LastWriteTime -Descending
+  foreach ($p in $parts) {
+    $side = "$($p.FullName).want"
+    if (-not (Test-Path $side)) { continue }
+    $lines = @(Get-Content -Path $side)
+    if ($lines.Count -lt 2) { continue }
+    $w = $lines[0].Trim().ToLower()
+    if (-not $w -or $w -eq $Installed.ToLower()) { continue }
+    return @{ Want = $w; Url = $lines[1].Trim(); Part = $p.FullName }
+  }
+  return $null
+}
+
 function Get-StagedBuild {
   param([string]$Want, [string]$Bin)
   try {
@@ -610,6 +630,19 @@ function Invoke-EpndUpdate {
     $have = (Get-FileHash -Path $bin -Algorithm SHA256 -ErrorAction SilentlyContinue).Hash.ToLower()
   } else {
     $have = ""
+  }
+
+  # FINISH THE BUILD ALREADY IN FLIGHT (23 Dec 2026). A slow link needs several runs for one
+  # 90 MB download. The part is keyed to the checksum it is being built towards, and a newer
+  # release used to delete it, so a PC one release behind never finished any build and
+  # chased releases forever. When a part for another build is in flight, that build is
+  # finished first, from the address it was started from; the newest is taken on a later run.
+  $dlUrl = "$base/$asset"
+  $inflight = Get-InFlightBuild -PartHome (Get-EpnHome) -Installed $have
+  if ($inflight -and ($want.ToLower() -ne $have)) {
+    $want = $inflight.Want
+    $dlUrl = $inflight.Url
+    Write-Host "finishing the build already in flight ($($want.Substring(0, 12))) before the newest" -ForegroundColor Gray
   }
 
   # UP TO DATE IS NOT DONE. This used to `exit 0` here, which meant Update-Self
@@ -714,13 +747,19 @@ function Invoke-EpndUpdate {
     if ($part) {
       $done = (Test-Path $part) -and ((Get-FileHash -Path $part -Algorithm SHA256 -ErrorAction SilentlyContinue).Hash.ToLower() -eq $want.ToLower())
       if (-not $done) {
-        Invoke-Bounded -Uri "$base/$asset" -OutFile $part -MaxSeconds $BigTimeout -Attempts 3 -Deadline $RunDeadline -Resume
+        Set-Content -Path "$part.want" -Value @($want, $dlUrl) -Encoding ascii
+        Invoke-Bounded -Uri $dlUrl -OutFile $part -MaxSeconds $BigTimeout -Attempts 3 -Deadline $RunDeadline -Resume
       }
       Copy-Item -Path $part -Destination (Join-Path $tmp 'epnd.exe') -Force -ErrorAction Stop
     } else {
       Invoke-Bounded -Uri "$base/$asset" -OutFile (Join-Path $tmp 'epnd.exe') -MaxSeconds $BigTimeout -Attempts 3 -Deadline $RunDeadline
     }
   } catch {
+    # A build whose address is gone (404/410) can never finish: drop its part so the next
+    # run takes the newest. Any other failure keeps the progress.
+    if ($part -and $_.Exception.Message -match '404|410|Not Found|Gone') {
+      Remove-Item -Path $part, "$part.want" -Force -ErrorAction SilentlyContinue
+    }
     Write-Error "download failed (kept for the next run): $_"
     return 1
   }
