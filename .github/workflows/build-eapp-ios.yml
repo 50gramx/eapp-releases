@@ -41,6 +41,12 @@ name: Build iOS and iPadOS App
 #    side by side and two builds of the same brand queue (never cancelled).
 #  - Scheduled runs use 3 of the 5 macOS runners (strategy.max-parallel), so
 #    two stay free; a forced single-brand dispatch is not limited.
+#  - A macOS job that no runner acquires is cancelled by GitHub after about 15 min
+#    ("The job was not acquired by Runner of type hosted even after multiple
+#    attempts", capacity). Nothing was built, so the brand's marker never advanced.
+#    The requeue job at the end of this file dispatches the workflow again for
+#    those brands (bounded by the retry input), so they are built on the next run
+#    instead of waiting for a schedule tick that may never come.
 on:
   workflow_dispatch:
     inputs:
@@ -53,6 +59,11 @@ on:
         description: Release channel
         required: false
         default: nightly
+        type: string
+      retry:
+        description: Requeue count (set by the requeue job; leave blank)
+        required: false
+        default: '0'
         type: string
   # Every 15 minutes, off the :00/:15/:30/:45 marks. The check job compares the
   # eapp-live, contracts and in-app gram SHAs (through each brand's fingerprint) with
@@ -736,3 +747,47 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
         run: bash "$GITHUB_WORKSPACE/.validate-tools/.github/scripts/publish-screens.sh" "$BRAND_ID-ios-latest" ios "$RUNNER_TEMP/sim-$BRAND_ID"
+
+  # Brands whose build job no runner ever acquired (cancelled with no steps run)
+  # are built by a new run of this workflow: their marker did not advance, so the
+  # new run's check job lists them again. A job that ran and failed or succeeded is
+  # left alone. Bounded by the retry input (a schedule run has none): at most 16
+  # requeues (about 4 h of capacity starvation) before it stops and says so.
+  requeue:
+    needs: [check, build]
+    if: always() && needs.check.result == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Requeue brands no macOS runner took
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RETRY: ${{ inputs.retry || '0' }}
+          BRAND_ID_IN: ${{ inputs.brand_id }}
+        run: |
+          set -uo pipefail
+          case "$RETRY" in ''|*[!0-9]*) RETRY=0 ;; esac
+          if ! names=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" \
+                --jq '.jobs[] | select(.name | startswith("build (")) | select(.conclusion == "cancelled") | select((.steps | length) == 0) | .name'); then
+            echo "::error::could not list this run's jobs; nothing requeued"
+            exit 1
+          fi
+          if [ -z "$names" ]; then
+            echo "no build job was cancelled before a runner took it"
+            exit 0
+          fi
+          echo "never acquired a runner:"; echo "$names"
+          if [ "$RETRY" -ge 16 ]; then
+            echo "::warning::macOS capacity starved for 16 requeues; not requeued again (the schedule still considers these brands)"
+            exit 0
+          fi
+          if [ -n "$BRAND_ID_IN" ]; then
+            gh workflow run build-eapp-ios.yml --repo "$REPO" -f brand_id="$BRAND_ID_IN" -f retry="$((RETRY + 1))"
+          else
+            gh workflow run build-eapp-ios.yml --repo "$REPO" -f retry="$((RETRY + 1))"
+          fi
+          echo "requeued as retry $((RETRY + 1))"
