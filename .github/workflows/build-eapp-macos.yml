@@ -31,7 +31,7 @@ permissions:
 # Two runs for the same brand and platform would build the same thing side by
 # side; the second waits and then finds it built (or promotable).
 concurrency:
-  group: build-macos-${{ inputs.brand_id }}
+  group: build-macos-${{ inputs.brand_id }}-${{ inputs.release_channel }}
   cancel-in-progress: false
 
 jobs:

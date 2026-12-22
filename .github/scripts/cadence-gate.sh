@@ -91,35 +91,85 @@ dispatch() { # BRAND PLATFORM CHANNEL ALSO
   dispatched=$((dispatched + 1))
 }
 
-while read -r brand platform; do
-  [ -z "${brand:-}" ] && continue
-  if [ "$platform" = web ]; then
-    # Web is dispatched per due channel (as before); each channel is gated on its own.
-    for ch in $CHANNEL $ALSO_LIST; do
-      plan "$brand" web "$ch" ""
-      if [ "$ACTION" = build ] || [ "$ACTION" = error ]; then
-        dispatch "$brand" web "$ch" ""
-      else
-        skipped=$((skipped + 1))
-      fi
-    done
-    continue
-  fi
-  if [ "$platform" = ios ]; then
-    skipped=$((skipped + 1))
-    continue
-  fi
-  plan "$brand" "$platform" "$CHANNEL" "$ALSO_LIST"
-  if [ "$ACTION" != skip ] || [ "$ANY" = true ]; then
-    dispatch "$brand" "$platform" "$CHANNEL" "$ALSO"
-  else
-    skipped=$((skipped + 1))
-  fi
-done < "$PAIRS_FILE"
+# PRIORITY AND THROTTLE (22 Dec 2026). One run used to send about 165 platform
+# builds (every brand x Android, Linux, macOS, Windows) onto the shared runners
+# at once, and build-epnd and web queued behind them for hours. Now web goes
+# first (pass 1). Platform builds (pass 2) are dispatched only when no build-epnd
+# or web run is queued or running, and only while fewer than PLATFORM_MAX_ACTIVE
+# platform runs are queued or running. A wait is polled once a minute and capped
+# at WAIT_MAX_SECONDS, after which the dispatch goes ahead, so a stuck run cannot
+# stop the cadence for good.
+PLATFORM_MAX_ACTIVE="${PLATFORM_MAX_ACTIVE:-4}"
+WAIT_MAX_SECONDS="${WAIT_MAX_SECONDS:-10800}"
+waited=0
+
+active_runs() { # WORKFLOW_FILE -> queued + in-progress runs (0 if the lookup fails)
+  local st c total=0
+  for st in queued in_progress; do
+    c=$(gh run list --repo "$GITHUB_REPOSITORY" --workflow "$1" --status "$st" --limit 100 --json databaseId --jq 'length' 2>/dev/null || echo 0)
+    total=$((total + ${c:-0}))
+  done
+  echo "$total"
+}
+
+platform_full() {
+  local wf total=0
+  for wf in build-eapp-android.yml build-eapp-linux.yml build-eapp-macos.yml build-eapp-windows.yml; do
+    total=$((total + $(active_runs "$wf")))
+  done
+  [ "$total" -ge "$PLATFORM_MAX_ACTIVE" ]
+}
+
+priority_busy() {
+  [ "$(active_runs build-epnd.yml)" -gt 0 ] || [ "$(active_runs build-eapp-web.yml)" -gt 0 ]
+}
+
+wait_for_platform_slot() {
+  while priority_busy || platform_full; do
+    if [ "$waited" -ge "$WAIT_MAX_SECONDS" ]; then
+      echo "waited ${waited}s for a free platform slot; dispatching anyway"
+      return 0
+    fi
+    sleep 60
+    waited=$((waited + 60))
+  done
+}
+
+for pass in web platforms; do
+  while read -r brand platform; do
+    [ -z "${brand:-}" ] && continue
+    if [ "$pass" = web ]; then
+      [ "$platform" = web ] || continue
+      # Web is dispatched per due channel (as before); each channel is gated on its own.
+      for ch in $CHANNEL $ALSO_LIST; do
+        plan "$brand" web "$ch" ""
+        if [ "$ACTION" = build ] || [ "$ACTION" = error ]; then
+          dispatch "$brand" web "$ch" ""
+        else
+          skipped=$((skipped + 1))
+        fi
+      done
+      continue
+    fi
+    [ "$platform" = web ] && continue
+    if [ "$platform" = ios ]; then
+      skipped=$((skipped + 1))
+      continue
+    fi
+    plan "$brand" "$platform" "$CHANNEL" "$ALSO_LIST"
+    if [ "$ACTION" != skip ] || [ "$ANY" = true ]; then
+      wait_for_platform_slot
+      dispatch "$brand" "$platform" "$CHANNEL" "$ALSO"
+    else
+      skipped=$((skipped + 1))
+    fi
+  done < "$PAIRS_FILE"
+done
 
 summary "### Cadence gate ($CHANNEL${ALSO:+, also $ALSO})"
 summary "- dispatched: $dispatched"
 summary "- skipped (fingerprint unchanged, nothing to promote): $skipped"
 summary "- gate errors (dispatched as before): $gate_errors"
+summary "- waited for a free platform slot: ${waited}s"
 summary "- dispatch errors: $failed"
 [ "$failed" -eq 0 ]

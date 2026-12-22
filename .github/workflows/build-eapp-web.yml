@@ -58,7 +58,7 @@ permissions:
 # Two runs for the same brand and platform would build the same thing side by
 # side; the second waits and then finds it built (or promotable).
 concurrency:
-  group: build-web-${{ inputs.brand_id || 'evo' }}
+  group: build-web-${{ inputs.brand_id || 'evo' }}-${{ inputs.release_channel || 'nightly' }}
   cancel-in-progress: false
 
 jobs:

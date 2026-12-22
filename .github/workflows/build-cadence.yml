@@ -37,6 +37,13 @@ permissions:
   actions: write
   contents: read
 
+# One dispatcher at a time, so a manual run and the scheduled run never both
+# send the platform builds. A pending run is replaced by the newer one; a
+# dispatch already under way finishes.
+concurrency:
+  group: build-cadence
+  cancel-in-progress: false
+
 jobs:
   dispatch:
     runs-on: ubuntu-latest

@@ -46,6 +46,11 @@ jobs:
       sha: ${{ steps.latest.outputs.sha }}
       should_build: ${{ steps.compare.outputs.should_build }}
       marker: ${{ steps.compare.outputs.marker }}
+    # Only one check may wait. A newer scheduled run replaces an older queued one
+    # (the newer run checks the same SHAs); a running check is never cancelled.
+    concurrency:
+      group: epnd-check
+      cancel-in-progress: false
     steps:
       - uses: actions/checkout@v4
 
