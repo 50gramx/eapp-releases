@@ -593,11 +593,13 @@ jobs:
     needs: [check, vet]
     if: needs.check.outputs.should_build == 'true' || needs.check.outputs.lib_only == 'true'
     runs-on: macos-latest
-    # A newer run's iOS job replaces this one while it waits in the macOS
-    # queue: only the newest library is worth building.
+    # Never cancelled by another run: a cancelled library job looks exactly like one
+    # no macOS runner took, and would be requeued. A waiting group keeps only its
+    # newest run, the older waiting one is cancelled by GitHub, and the requeue below
+    # does not start while another library job is queued or running.
     concurrency:
       group: epnd-ios-lib
-      cancel-in-progress: true
+      cancel-in-progress: false
     steps:
       - name: Checkout epn-daemon source (private, read-only token)
         uses: actions/checkout@v4
@@ -711,6 +713,29 @@ jobs:
           fi
           if [ "$RETRY" -ge 16 ]; then
             echo "::warning::the gram library was not taken by a macOS runner after 16 requeues; not requeued again"
+            exit 0
+          fi
+          # ANOTHER LIBRARY JOB ALREADY QUEUED OR RUNNING: do nothing. The group
+          # keeps only its newest waiting run, so a requeue would push out the newer
+          # one, and the two could keep replacing each other. A listing that fails
+          # requeues nothing.
+          busy=""
+          for st in queued in_progress; do
+            if ! ids=$(gh api --paginate "repos/$REPO/actions/workflows/build-epnd.yml/runs?status=$st&per_page=100" --jq '.workflow_runs[].id'); then
+              echo "::error::could not list the queued build-epnd runs; nothing requeued"
+              exit 1
+            fi
+            for rid in $ids; do
+              [ "$rid" = "$RUN_ID" ] && continue
+              if ! jobs=$(gh api --paginate "repos/$REPO/actions/runs/$rid/jobs?per_page=100" --jq '.jobs[] | select(.name == "ios-lib") | select(.status != "completed") | .status'); then
+                echo "::error::could not read run $rid's jobs; nothing requeued"
+                exit 1
+              fi
+              [ -n "$jobs" ] && busy="$busy $rid"
+            done
+          done
+          if [ -n "$busy" ]; then
+            echo "the gram library is already queued or running in run(s)$busy; not requeued"
             exit 0
           fi
           echo "the gram library was not taken by a macOS runner; requeued as retry $((RETRY + 1))"
