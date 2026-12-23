@@ -592,7 +592,12 @@ jobs:
   ios-lib:
     needs: [check, vet]
     if: needs.check.outputs.should_build == 'true' || needs.check.outputs.lib_only == 'true'
-    runs-on: macos-latest
+    # Arm64 (macos-latest) first. An odd requeue (retry 1, 3, ...) takes the Intel
+    # standard runner instead, because arm64 macOS capacity was short (23 Dec: the
+    # library job was not acquired for 15 minutes twice). Both cross-compile the
+    # same iPhone arm64 library with the iphoneos SDK; the .sha256 check below still
+    # verifies the result. Standard hosted runners, free for public repositories.
+    runs-on: ${{ contains(fromJSON('["1","3","5","7","9","11","13","15"]'), inputs.retry || '0') && 'macos-15-intel' || 'macos-latest' }}
     # Never cancelled by another run: a cancelled library job looks exactly like one
     # no macOS runner took, and would be requeued. A waiting group keeps only its
     # newest run, the older waiting one is cancelled by GitHub, and the requeue below
