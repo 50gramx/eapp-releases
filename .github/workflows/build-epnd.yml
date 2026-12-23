@@ -687,7 +687,9 @@ jobs:
   # published for this commit does nothing.
   requeue-ios-lib:
     needs: [check, ios-lib]
-    if: always() && needs.check.result == 'success' && needs.ios-lib.result == 'cancelled'
+    # Any ios-lib outcome but success or skipped: a job no runner took is not always
+    # reported 'cancelled' at run level. The step checks the job list (0 steps, cancelled).
+    if: always() && needs.check.result == 'success' && needs.ios-lib.result != 'success' && needs.ios-lib.result != 'skipped'
     runs-on: ubuntu-latest
     permissions:
       actions: write

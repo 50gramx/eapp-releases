@@ -64,11 +64,15 @@ PLATFORM = "ios"
 # macOS runners' concurrency limit). A macOS job that no runner takes in about
 # 15 minutes is cancelled with no steps run, so every macOS job in flight, in any
 # workflow, counts against it.
-MAC_RUNNERS = 5
+# Observed 23 Dec 2026 (public runs 02:40-03:25 UTC): the library waited 15 minutes
+# while only one or two of our macOS jobs ran, so the Macs actually available to us
+# are fewer than 5 (private repos sharing the pool cannot be seen). The limit is set
+# to what was seen; raise it when a run shows more Macs running at once.
+MAC_RUNNERS = 2
 # iOS app builds in flight at once, across every run (a 15-minute schedule would
 # otherwise stack up runs that all wait for the same Macs). The rest stay free
 # for the gram library (build-epnd.yml, job ios-lib) and macOS app builds.
-APP_SLOTS = 3
+APP_SLOTS = 1
 # Identical failures (same inputs) before a brand stops taking a Mac. A brand
 # that fails the same way every time is skipped until its inputs change.
 FAIL_LIMIT = 3
@@ -157,6 +161,14 @@ def library_at_least(lib, minimum):
     r = subprocess.run(["gh", "api", "repos/%s/compare/%s...%s" % (EPND_REPO, a, b), "--jq", ".status"],
                        capture_output=True, text=True, env=env)
     return r.returncode == 0 and r.stdout.strip() in ("ahead", "identical")
+
+
+def app_slots(library_waiting, ios_running, mac_running):
+    """How many app builds may start in this run: none while the gram library waits,
+    else up to APP_SLOTS across runs and never past MAC_RUNNERS macOS jobs."""
+    if library_waiting:
+        return 0
+    return max(0, min(APP_SLOTS - ios_running, MAC_RUNNERS - mac_running))
 
 
 def failure_record(brand):
@@ -303,7 +315,7 @@ def main():
     # library and the macOS workflow too). A brand already queued or running is not
     # queued again (its build would wait behind the first in the same group).
     library_waiting, inflight, ios_running, mac_running = gate(jobs)
-    slots = 0 if library_waiting else max(0, min(APP_SLOTS - ios_running, MAC_RUNNERS - mac_running))
+    slots = app_slots(library_waiting, ios_running, mac_running)
     lib_commit = os.environ.get("LIB_COMMIT", "")
     min_cfg = priority_config().get("min_gram_library") or {}
     min_brands, minimum = set(min_cfg.get("brands") or []), (min_cfg.get("epnd_commit") or "").strip()

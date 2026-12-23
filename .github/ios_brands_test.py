@@ -46,6 +46,20 @@ class Gate(unittest.TestCase):
         self.assertEqual(mac, 3)  # the ubuntu job is not counted
 
 
+class AppSlots(unittest.TestCase):
+    def test_library_waiting_means_no_app(self):
+        self.assertEqual(ib.app_slots(True, 0, 0), 0)
+
+    def test_window_23_dec_queued_apps_leave_no_slot_for_the_library(self):
+        # 03:06 UTC: one app building, one queued; the library is queued too.
+        self.assertEqual(ib.app_slots(False, 2, 2), 0)
+
+    def test_one_app_at_a_time_and_never_past_the_mac_limit(self):
+        self.assertEqual(ib.app_slots(False, 0, 0), 1)
+        self.assertEqual(ib.app_slots(False, 1, 1), 0)
+        self.assertEqual(ib.app_slots(False, 0, ib.MAC_RUNNERS), 0)
+
+
 class FailureMemory(unittest.TestCase):
     def setUp(self):
         self._cwd = os.getcwd()
