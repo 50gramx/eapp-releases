@@ -39,14 +39,22 @@ name: Build iOS and iPadOS App
 #    upload outcome" step, which runs even when the upload failed.
 #  - Each brand has its own concurrency group, so builds of different brands run
 #    side by side and two builds of the same brand queue (never cancelled).
-#  - Scheduled runs use 3 of the 5 macOS runners (strategy.max-parallel), so
-#    two stay free; a forced single-brand dispatch is not limited.
+#  - MACS (23 Dec 2026): the account runs 5 macOS jobs at once. Before any brand is
+#    chosen, ios_brands.py reads the queued and running jobs: while the gram library
+#    (build-epnd.yml, ios-lib) is waiting for a Mac no app starts; app builds in flight
+#    are capped across runs (3), and all macOS jobs at 5. Identity and Portfolio are
+#    first in ios_priority.json.
 #  - A macOS job that no runner acquires is cancelled by GitHub after about 15 min
 #    ("The job was not acquired by Runner of type hosted even after multiple
 #    attempts", capacity). Nothing was built, so the brand's marker never advanced.
 #    The requeue job at the end of this file dispatches the workflow again for
 #    those brands (bounded by the retry input), so they are built on the next run
 #    instead of waiting for a schedule tick that may never come.
+#  - A build that FAILS (not one no runner took) is counted per brand with its inputs
+#    (data/ios-failures/). Three identical failures stop the brand from taking a Mac
+#    until its inputs change; the run summary lists it and, for a refused upload with
+#    no App Store record, says the record is missing (the founder creates it).
+#  - Each build states the gram library it packs (summary, and last-built marker).
 on:
   workflow_dispatch:
     inputs:
@@ -77,7 +85,12 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
+    # actions: read lets the brand plan see which macOS jobs are queued or running.
+    permissions:
+      contents: read
+      actions: read
     outputs:
+      lib: ${{ steps.state.outputs.epnd_lib }}
       brands: ${{ steps.compare.outputs.brands }}
       uploads: ${{ steps.compare.outputs.uploads }}
       any: ${{ steps.compare.outputs.any }}
@@ -105,6 +118,10 @@ jobs:
           echo "contracts_sha=$(git -C contracts rev-parse HEAD)" >> "$GITHUB_OUTPUT"
           state=$(curl -fsSL https://github.com/50gramx/eapp-releases/releases/download/epnd-latest/libepnd-ios-arm64.sha256 | sha256sum | awk '{print $1}')
           echo "epnd_state=$state" >> "$GITHUB_OUTPUT"
+          # The epn-daemon commit the published library is built from (its .version
+          # file says "epnd <short sha>"). Brands may require a minimum (ios_priority.json).
+          lib=$(curl -fsSL https://github.com/50gramx/eapp-releases/releases/download/epnd-latest/libepnd-ios-arm64.version | awk '{print $2}')
+          echo "epnd_lib=$lib" >> "$GITHUB_OUTPUT"
 
       # Per brand, what its iOS build is made of (.github/scripts/build-plan.mjs):
       # eapp-live minus docs, tests and other platforms' folders, the brand's
@@ -131,6 +148,9 @@ jobs:
           FORCED: ${{ inputs.brand_id != '' }}
           NOW: ${{ steps.state.outputs.eapp_sha }} ${{ steps.state.outputs.contracts_sha }} ${{ steps.state.outputs.epnd_state }}
           EPND_STATE: ${{ steps.state.outputs.epnd_state }}
+          LIB_COMMIT: ${{ steps.state.outputs.epnd_lib }}
+          # Reads epn-daemon's history for the minimum library check (private repo).
+          EPND_READ_TOKEN: ${{ secrets.CI_READ_TOKEN }}
         run: |
           python3 -c "import yaml" 2>/dev/null || pip install -q pyyaml
           python3 .github/ios_brands.py
@@ -374,6 +394,7 @@ jobs:
           mv "$stem.version" EPND_VERSION
           rm "$stem.sha256"
           echo "in-app gram: $(cat EPND_VERSION), mode $mode, $(du -h libepnd.a | cut -f1)"
+          echo "- gram library packed: $(cat EPND_VERSION) ($mode)" >> "$GITHUB_STEP_SUMMARY"
           echo "$mode" > EPND_MODE
 
       # Pods cached by lockfile, and the spec repo refreshed only when the
@@ -602,6 +623,48 @@ jobs:
             sleep $((RANDOM % 4 + 2))
           done
 
+      # FAILED-BUILD MEMORY (23 Dec 2026). A build that fails (not one that no runner
+      # took: that is cancelled with no steps and requeued) is counted per brand, with
+      # the inputs it was built from. The same inputs failing FAIL_LIMIT times in a row
+      # stop the brand from taking a Mac until its inputs change (ios_brands.py). A
+      # refused upload with no sign of Apple's app record is the usual cause of an exit
+      # 70 for a brand that builds; the App Store record itself is created by the founder.
+      - name: Remember a failed build (data/ios-failures)
+        if: failure()
+        env:
+          FINGERPRINTS: ${{ needs.check.outputs.fingerprints }}
+          FAILED_UPLOAD: ${{ steps.upload.outcome == 'failure' }}
+          RUN_ID: ${{ github.run_id }}
+        run: |
+          set -uo pipefail
+          likely=""
+          if [ "$FAILED_UPLOAD" = "true" ] && grep -qiE "application record|No suitable application|bundle.?id|could not find (the )?app" "$RUNNER_TEMP/upload.log" 2>/dev/null; then
+            likely="no App Store Connect app record for this bundle id (the founder creates it)"
+          fi
+          cd .release-meta || exit 0
+          LIKELY="$likely" node -e '
+            const fs = require("fs"), e = process.env;
+            const fp = (JSON.parse(e.FINGERPRINTS || "{}")[e.BRAND_ID] || {}).fingerprint || "";
+            const path = `data/ios-failures/${e.BRAND_ID}.json`;
+            const prev = fs.existsSync(path) ? JSON.parse(fs.readFileSync(path, "utf8")) : {};
+            const same = fp && prev.fingerprint === fp;
+            fs.mkdirSync("data/ios-failures", { recursive: true });
+            fs.writeFileSync(path, JSON.stringify({
+              fingerprint: fp, count: same ? (prev.count || 0) + 1 : 1,
+              step: e.FAILED_UPLOAD === "true" ? "upload to TestFlight" : "build",
+              likely: e.LIKELY, run_id: e.RUN_ID, at: new Date().toISOString(),
+            }, null, 2) + "\n");
+          '
+          git config user.name "eutopia-ci"
+          git config user.email "ci@50gramx.com"
+          git add -- "data/ios-failures/$BRAND_ID.json"
+          git commit -m "ci: ios build failed $BRAND_ID" || exit 0
+          for i in $(seq 1 6); do
+            git pull --rebase --autostash -q origin main || git rebase --abort || true
+            if git push -q origin HEAD:main; then exit 0; fi
+            sleep $((RANDOM % 4 + 2))
+          done
+
       # A NEW BRAND'S TESTERS: its App Store record starts with no TestFlight
       # group, so its builds reach nobody. Give it the account's internal
       # testers (an app that has a group already is left alone).
@@ -672,19 +735,23 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p .release-meta/data/last-built
-          node -e '
+          LIBRARY=$(cat ios/epnd_ios/ios/EPND_VERSION 2>/dev/null || echo unknown) node -e '
             const e = process.env;
             const fp = JSON.parse(e.FINGERPRINTS || "{}")[e.BRAND_ID] || {};
             require("fs").writeFileSync(`.release-meta/data/last-built/${e.BRAND_ID}-ios.json`, JSON.stringify({
               eapp_sha: e.EAPP_SHA, contracts_sha: e.CONTRACTS_SHA, epnd_state: e.EPND_STATE,
+              library: e.LIBRARY,
               fingerprint: fp.fingerprint || "", parts: fp.parts || {},
               built_at: new Date().toISOString(),
             }, null, 2) + "\n");
+            // A build that succeeded clears the failed-build memory of this brand.
+            require("fs").rmSync(`.release-meta/data/ios-failures/${e.BRAND_ID}.json`, { force: true });
           '
           cd .release-meta
           git config user.name "eutopia-ci"
           git config user.email "ci@50gramx.com"
           git add "data/last-built/$BRAND_ID-ios.json"
+          git add -A -- "data/ios-failures/$BRAND_ID.json" 2>/dev/null || true
           git commit -m "ci: mark $BRAND_ID/ios built" || exit 0
           for i in $(seq 1 6); do
             git pull --rebase --autostash -q origin main || git rebase --abort || true

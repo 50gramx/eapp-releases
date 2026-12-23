@@ -27,6 +27,11 @@ on:
         required: false
         default: false
         type: boolean
+      retry:
+        description: Requeue count for the gram library (set by the requeue job; leave blank)
+        required: false
+        default: '0'
+        type: string
 
 permissions:
   contents: write
@@ -46,6 +51,7 @@ jobs:
       sha: ${{ steps.latest.outputs.sha }}
       should_build: ${{ steps.compare.outputs.should_build }}
       marker: ${{ steps.compare.outputs.marker }}
+      lib_only: ${{ steps.libretry.outputs.lib_only }}
     # Only one check may wait. A newer scheduled run replaces an older queued one
     # (the newer run checks the same SHAs); a running check is never cancelled.
     concurrency:
@@ -135,6 +141,29 @@ jobs:
           fi
           echo "marker=$want" >> "$GITHUB_OUTPUT"
 
+      # THE GRAM LIBRARY CAN BE REQUEUED ON ITS OWN (23 Dec 2026). The marker above
+      # says nothing new to build once the release is out, so a library job that no
+      # macOS runner took (cancelled with no steps: the requeue job below) would never
+      # be tried again. A requeue run builds only that library, and only while the
+      # published one is not for this SHA. Nothing else in the release is rebuilt.
+      - name: Is the gram library still missing for this commit (requeue only)
+        id: libretry
+        env:
+          RETRY: ${{ inputs.retry || '0' }}
+          SHOULD: ${{ steps.compare.outputs.should_build }}
+          SHA: ${{ steps.latest.outputs.sha }}
+        run: |
+          set -uo pipefail
+          lib_only=false
+          case "$RETRY" in ''|*[!0-9]*) RETRY=0 ;; esac
+          if [ "$RETRY" -gt 0 ] && [ "$SHOULD" = "false" ]; then
+            pub=$(curl -fsSL "https://github.com/${GITHUB_REPOSITORY}/releases/download/epnd-latest/libepnd-ios-arm64.version" 2>/dev/null | awk '{print $2}' || true)
+            built=false
+            if [ -n "$pub" ]; then case "$SHA" in "$pub"*) built=true ;; esac; fi
+            [ "$built" = true ] || lib_only=true
+          fi
+          echo "lib_only=$lib_only" >> "$GITHUB_OUTPUT"
+
   # ── BUILT IN PARALLEL, CACHED, PUBLISHED ONCE (13 Nov) ─────────────────
   #
   # Until 13 Nov one job did everything in sequence and from cold, ~16 min:
@@ -153,7 +182,7 @@ jobs:
   # new checksums beside an old file), and writes the marker.
   vet:
     needs: check
-    if: needs.check.outputs.should_build == 'true'
+    if: needs.check.outputs.should_build == 'true' || needs.check.outputs.lib_only == 'true'
     runs-on: ubuntu-latest
     # A hung setup step held a whole release for 70+ min on 18 Dec; tests alone are capped at 20m.
     timeout-minutes: 45
@@ -562,7 +591,7 @@ jobs:
   # back Linux, Windows and Android.
   ios-lib:
     needs: [check, vet]
-    if: needs.check.outputs.should_build == 'true'
+    if: needs.check.outputs.should_build == 'true' || needs.check.outputs.lib_only == 'true'
     runs-on: macos-latest
     # A newer run's iOS job replaces this one while it waits in the macOS
     # queue: only the newest library is worth building.
@@ -647,3 +676,42 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run build-eapp-ios.yml --repo "$GITHUB_REPOSITORY"
+
+  # THE LIBRARY IS TRIED AGAIN BY ITSELF (23 Dec 2026). GitHub cancels a macOS job
+  # that no runner takes after about 15 minutes, with no steps run. ios-lib then
+  # never published, the apps had no library to pack, and nothing retried it because
+  # the marker had already moved. This job dispatches a library-only run (retry=N)
+  # when that happened. Bounded to 16 requeues; a run that finds the library already
+  # published for this commit does nothing.
+  requeue-ios-lib:
+    needs: [check, ios-lib]
+    if: always() && needs.check.result == 'success' && needs.ios-lib.result == 'cancelled'
+    runs-on: ubuntu-latest
+    permissions:
+      actions: write
+      contents: read
+    steps:
+      - name: Requeue the gram library no macOS runner took
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.run_id }}
+          RETRY: ${{ inputs.retry || '0' }}
+        run: |
+          set -uo pipefail
+          case "$RETRY" in ''|*[!0-9]*) RETRY=0 ;; esac
+          if ! names=$(gh api --paginate "repos/$REPO/actions/runs/$RUN_ID/jobs?per_page=100" \
+                --jq '.jobs[] | select(.name == "ios-lib") | select(.conclusion == "cancelled") | select((.steps | length) == 0) | .name'); then
+            echo "::error::could not list this run's jobs; nothing requeued"
+            exit 1
+          fi
+          if [ -z "$names" ]; then
+            echo "the library job ran or was not cancelled before a runner took it; nothing to requeue"
+            exit 0
+          fi
+          if [ "$RETRY" -ge 16 ]; then
+            echo "::warning::the gram library was not taken by a macOS runner after 16 requeues; not requeued again"
+            exit 0
+          fi
+          echo "the gram library was not taken by a macOS runner; requeued as retry $((RETRY + 1))"
+          gh workflow run build-epnd.yml --repo "$REPO" -f retry="$((RETRY + 1))"
