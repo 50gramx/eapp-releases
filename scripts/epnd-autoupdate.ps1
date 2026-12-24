@@ -166,6 +166,10 @@ function Repair-GramTasks {
         if ($t.Settings.StopIfGoingOnBatteries)     { $why += 'battery-stop' }
         $curLimit = if ($t.Settings.ExecutionTimeLimit) { [string]$t.Settings.ExecutionTimeLimit } else { 'PT0S' }
         if ($curLimit -ne $wantLimit) { $why += 'exec-limit' }
+        # THE DEFAULT PRIORITY (7) ALSO PUTS EVERY DISK READ BEHIND ALL OTHERS. On a PC
+        # whose disk was busy, a gram took an hour to start and this updater never got
+        # to its download (25 Dec 2026). 6 is the lowest with ordinary disk reads.
+        if ($t.Settings.Priority -gt 6) { $why += 'low-disk-priority' }
         # IgnoreNew on the updater: a stuck run may not queue a second one.
         if ($isUpdater -and ([string]$t.Settings.MultipleInstances -ne 'IgnoreNew')) { $why += 'instances' }
 
@@ -183,6 +187,7 @@ function Repair-GramTasks {
         $t.Settings.DisallowStartIfOnBatteries = $false
         $t.Settings.StopIfGoingOnBatteries = $false
         $t.Settings.ExecutionTimeLimit = $wantLimit
+        if ($t.Settings.Priority -gt 6) { $t.Settings.Priority = 6 }
         if ($isUpdater) { $t.Settings.MultipleInstances = 'IgnoreNew' }
         if ($needLogon) { $triggers += (New-ScheduledTaskTrigger -AtLogOn) }
 

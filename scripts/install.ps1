@@ -394,7 +394,10 @@ try {
     # ExecutionTimeLimit defaults to PT72H. This is a long-running daemon, not a
     # batch job: after three days Task Scheduler force-kills it. Zero means no
     # limit, which is the only correct value for a service.
-    $taskSettings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -WakeToRun
+    #
+    # Priority defaults to 7, which also puts every disk read behind all others; 6 is
+    # the lowest with ordinary ones (epnd-autoupdate.ps1, Repair-GramTasks).
+    $taskSettings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -RestartCount 5 -RestartInterval (New-TimeSpan -Minutes 1) -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit ([TimeSpan]::Zero) -WakeToRun -Priority 6
     $taskPrincipal = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType S4U -RunLevel Limited
     $task = New-ScheduledTask -Action $taskAction -Trigger @($startupTrigger, $logonTrigger, $hourlyTrigger) -Settings $taskSettings -Principal $taskPrincipal -Description "Gram node -- auto-starts on boot and auto-restarts on failure, runs hidden"
     Register-ScheduledTask -TaskName $taskName -InputObject $task -Force -ErrorAction Stop | Out-Null
@@ -611,7 +614,7 @@ try {
     #
     # The node task above keeps Zero and should: it supervises a long-running
     # daemon, where a time limit would kill the thing it exists to keep alive.
-    $updateSettings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -WakeToRun -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
+    $updateSettings = New-ScheduledTaskSettingsSet -MultipleInstances IgnoreNew -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -WakeToRun -Priority 6 -ExecutionTimeLimit (New-TimeSpan -Minutes 10)
     # RunLevel Highest, unlike the node task. Modifying a task in the root
     # folder requires elevation, so a Limited updater can never repair the
     # settings on a node that already exists -- which is exactly the trap the
