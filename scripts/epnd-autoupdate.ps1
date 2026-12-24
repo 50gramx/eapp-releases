@@ -395,12 +395,14 @@ function Write-Step {
 
 # Test-RepairsStalled says whether the run before this one died in the repairs: its last
 # breadcrumb is still theirs. On a starved disk they alone outlast the scheduler's limit, so
-# a PC never reached the download that carried its cure (24 Dec 2026).
+# a PC never reached the download that carried its cure (24 Dec 2026). Repairs that did end,
+# but after the run's own deadline, count too: that run had no time left to fetch anything and
+# still said it was done, so every run after it repaired first again (25 Dec 2026).
 function Test-RepairsStalled {
   param([string]$EpnHome)
   try {
     $s = (Get-Content -Path (Join-Path $EpnHome 'updater-progress.json') -Raw -ErrorAction Stop | ConvertFrom-Json).step
-    return ($s -in 'start', 'repairs-last')
+    return ($s -in 'start', 'repairs-last', 'repairs-overran')
   } catch { return $false }
 }
 
@@ -584,6 +586,7 @@ function Invoke-GramRepairs {
   Write-FleetEvent -Dest $dest -Repaired $repaired -Started $started -NeedsElevation $script:NeedsElevation -LogonEntry $logonEntry
 }
 if (-not $RepairsLast) { Invoke-GramRepairs }
+$RepairsOverran = (-not $RepairsLast) -and ((Get-Date) -gt $RunDeadline)
 
 # Get-StagedBuild returns the path of a build an earlier run already downloaded,
 # verified and staged for handover, when it is the build this run wants. Without
@@ -985,6 +988,6 @@ if ($RepairsLast) {
   Write-Step 'repairs-last'
   Invoke-GramRepairs
 }
-Write-Step "done rc=$rc"
+Write-Step $(if ($RepairsOverran) { 'repairs-overran' } else { "done rc=$rc" })
 exit $rc
 

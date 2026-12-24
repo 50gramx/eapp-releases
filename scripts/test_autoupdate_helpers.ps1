@@ -38,7 +38,7 @@ try {
   $f = Get-InFlightBuild -PartHome $pd -Installed 'other'
   if (-not $f -or $f.Want -ne $sha) { Write-Host 'FAIL: a half download was not continued'; $fail++ } else { Write-Host 'ok: a half download is continued' }
   # A run that died in the repairs lets the next one update first; a finished one does not.
-  foreach ($case in @(@('start', $true), @('repairs-last', $true), @('download', $false), @('done rc=0', $false))) {
+  foreach ($case in @(@('start', $true), @('repairs-last', $true), @('repairs-overran', $true), @('download', $false), @('done rc=0', $false))) {
     Set-Content -Path (Join-Path $pd 'updater-progress.json') -Value ('{"step":"' + $case[0] + '"}') -Encoding ascii
     if ((Test-RepairsStalled -EpnHome $pd) -ne $case[1]) { Write-Host "FAIL: after a run that ended at $($case[0])"; $fail++ } else { Write-Host "ok: after a run that ended at $($case[0])" }
   }
