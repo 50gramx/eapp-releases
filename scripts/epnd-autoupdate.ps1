@@ -257,6 +257,22 @@ function Set-LogonEntry {
   }
 }
 
+# Every running epnd.exe, with its path when this token may read it.
+#
+# Read from the process list, not from WMI (25 Dec 2026). On a machine whose disk
+# was saturated the WMI query ran past its 20 seconds and returned nothing, and
+# nothing reads as "no node is running": the swap then killed no process, stood
+# in front of a locked binary, and the fix waiting in the new build never landed.
+# Resume-GramNode would have started a second node for the same reason.
+function Get-GramProcess {
+  param([string]$Name = 'epnd')
+  foreach ($p in @(Get-Process -Name $Name -ErrorAction SilentlyContinue)) {
+    $path = $null
+    try { $path = $p.Path } catch { }
+    [pscustomobject]@{ ProcessId = $p.Id; ExecutablePath = $path }
+  }
+}
+
 # Start the node now if it is not running.
 #
 # Started DIRECTLY, not via Start-ScheduledTask: an on-demand task run is
@@ -266,7 +282,7 @@ function Set-LogonEntry {
 function Resume-GramNode {
   param([string]$Bin, [string]$Dest)
   try {
-    $procs = @(Get-CimInstance Win32_Process -Filter "Name='epnd.exe'" -OperationTimeoutSec 20 -ErrorAction SilentlyContinue)
+    $procs = @(Get-GramProcess)
     $mine = @($procs | Where-Object { $_.ExecutablePath -eq $Bin })
     if ($mine.Count -gt 0) { return $false }
     # AN UNREADABLE PATH IS NOT AN ABSENT NODE.
@@ -864,7 +880,7 @@ function Invoke-EpndUpdate {
   # binary file-locked -- which made the in-place swap fail and the node silently
   # stay on the old build. Kill the actual running binary at $bin (path-matched;
   # fall back to any epnd.exe if the path can't be read).
-  $procs = Get-CimInstance Win32_Process -Filter "Name='epnd.exe'" -OperationTimeoutSec 20 -ErrorAction SilentlyContinue
+  $procs = @(Get-GramProcess)
   $targets = $procs | Where-Object { $_.ExecutablePath -eq $bin }
   if (-not $targets) { $targets = $procs }
   $targets | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }

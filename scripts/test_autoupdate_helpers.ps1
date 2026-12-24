@@ -1,4 +1,4 @@
-# Self-test for the helpers in epnd-autoupdate.ps1. Loads only the four
+# Self-test for the helpers in epnd-autoupdate.ps1. Loads only the five
 # helper functions (the updater's main body runs on load, so it is not
 # dot-sourced) and checks that a hang is cut at its limit and that a missing
 # task returns instead of blocking. Read-only: it never touches a real task.
@@ -7,8 +7,8 @@ $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $target = Join-Path $here 'epnd-autoupdate.ps1'
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($target, [ref]$null, [ref]$null)
-$fns = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in 'Invoke-Timed', 'Invoke-Schtasks', 'Get-InFlightBuild', 'Test-RepairsStalled' }, $false)
-if (@($fns).Count -ne 4) { throw 'helpers not found in epnd-autoupdate.ps1' }
+$fns = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in 'Invoke-Timed', 'Invoke-Schtasks', 'Get-InFlightBuild', 'Test-RepairsStalled', 'Get-GramProcess' }, $false)
+if (@($fns).Count -ne 5) { throw 'helpers not found in epnd-autoupdate.ps1' }
 foreach ($f in $fns) { Invoke-Expression $f.Extent.Text }
 
 $fail = 0
@@ -18,6 +18,12 @@ $r2 = Invoke-Timed -Seconds 20 -Arguments @('x') -Block { param($a) "got:$a" }
 if ($r2.TimedOut -or ($r2.Output -join '') -ne 'got:x') { Write-Host 'FAIL: argument passing / normal return'; $fail++ } else { Write-Host 'ok: arguments and normal return' }
 if (Invoke-Schtasks -Verb run -TaskName 'NoSuchTask-epnd-selftest' -Seconds 15) { Write-Host 'FAIL: missing task reported success'; $fail++ } else { Write-Host 'ok: missing task returns false' }
 if (@(Get-Job).Count -ne 0) { Write-Host 'FAIL: stray background jobs left behind'; $fail++ } else { Write-Host 'ok: no stray jobs' }
+
+# A running program is found with its path, and one that is not running gives nothing.
+$me = Get-Process -Id $PID
+$found = @(Get-GramProcess -Name $me.ProcessName | Where-Object { $_.ProcessId -eq $PID })
+if ($found.Count -ne 1 -or $found[0].ExecutablePath -ne $me.Path) { Write-Host 'FAIL: a running program was not found'; $fail++ } else { Write-Host 'ok: a running program is found with its path' }
+if (@(Get-GramProcess -Name 'no-such-epnd-selftest').Count -ne 0) { Write-Host 'FAIL: found a program that is not running'; $fail++ } else { Write-Host 'ok: a program that is not running gives nothing' }
 
 # Which kept download is finished first: a half one, never a whole one (24 Dec 2026).
 $pd = Join-Path ([System.IO.Path]::GetTempPath()) ("epnd-selftest-" + [guid]::NewGuid().ToString('N'))
