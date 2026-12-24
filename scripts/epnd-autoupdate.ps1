@@ -574,6 +574,12 @@ function Get-InFlightBuild {
     if ($lines.Count -lt 2) { continue }
     $w = $lines[0].Trim().ToLower()
     if (-not $w -or $w -eq $Installed.ToLower()) { continue }
+    # A FINISHED PART IS NOT IN FLIGHT (24 Dec 2026). A build that was downloaded whole,
+    # adopted, and rolled back by the daemon because it never got ready is neither installed
+    # nor unfinished. Finishing it "first" staged the same build again on every run, and the
+    # newest one, which carried the fix, was never fetched.
+    $h = (Get-FileHash -Path $p.FullName -Algorithm SHA256 -ErrorAction SilentlyContinue).Hash
+    if ($h -and $h.ToLower() -eq $w) { continue }
     return @{ Want = $w; Url = $lines[1].Trim(); Part = $p.FullName }
   }
   return $null

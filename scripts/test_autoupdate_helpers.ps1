@@ -1,4 +1,4 @@
-# Self-test for the bounded helpers in epnd-autoupdate.ps1. Loads only the two
+# Self-test for the helpers in epnd-autoupdate.ps1. Loads only the three
 # helper functions (the updater's main body runs on load, so it is not
 # dot-sourced) and checks that a hang is cut at its limit and that a missing
 # task returns instead of blocking. Read-only: it never touches a real task.
@@ -7,8 +7,8 @@ $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $target = Join-Path $here 'epnd-autoupdate.ps1'
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($target, [ref]$null, [ref]$null)
-$fns = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in 'Invoke-Timed', 'Invoke-Schtasks' }, $false)
-if (@($fns).Count -ne 2) { throw 'helpers not found in epnd-autoupdate.ps1' }
+$fns = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in 'Invoke-Timed', 'Invoke-Schtasks', 'Get-InFlightBuild' }, $false)
+if (@($fns).Count -ne 3) { throw 'helpers not found in epnd-autoupdate.ps1' }
 foreach ($f in $fns) { Invoke-Expression $f.Extent.Text }
 
 $fail = 0
@@ -18,5 +18,19 @@ $r2 = Invoke-Timed -Seconds 20 -Arguments @('x') -Block { param($a) "got:$a" }
 if ($r2.TimedOut -or ($r2.Output -join '') -ne 'got:x') { Write-Host 'FAIL: argument passing / normal return'; $fail++ } else { Write-Host 'ok: arguments and normal return' }
 if (Invoke-Schtasks -Verb run -TaskName 'NoSuchTask-epnd-selftest' -Seconds 15) { Write-Host 'FAIL: missing task reported success'; $fail++ } else { Write-Host 'ok: missing task returns false' }
 if (@(Get-Job).Count -ne 0) { Write-Host 'FAIL: stray background jobs left behind'; $fail++ } else { Write-Host 'ok: no stray jobs' }
+
+# Which kept download is finished first: a half one, never a whole one (24 Dec 2026).
+$pd = Join-Path ([System.IO.Path]::GetTempPath()) ("epnd-selftest-" + [guid]::NewGuid().ToString('N'))
+New-Item -ItemType Directory -Path $pd | Out-Null
+try {
+  $part = Join-Path $pd 'update-download-aaaa.part'
+  Set-Content -Path $part -Value 'whole build' -Encoding ascii
+  $sha = (Get-FileHash -Path $part -Algorithm SHA256).Hash.ToLower()
+  Set-Content -Path "$part.want" -Value @($sha, 'https://example.invalid/epnd.exe') -Encoding ascii
+  if (Get-InFlightBuild -PartHome $pd -Installed 'other') { Write-Host 'FAIL: a finished download held back the newest build'; $fail++ } else { Write-Host 'ok: a finished download does not hold back the newest build' }
+  Set-Content -Path $part -Value 'half' -Encoding ascii
+  $f = Get-InFlightBuild -PartHome $pd -Installed 'other'
+  if (-not $f -or $f.Want -ne $sha) { Write-Host 'FAIL: a half download was not continued'; $fail++ } else { Write-Host 'ok: a half download is continued' }
+} finally { Remove-Item -Recurse -Force $pd -ErrorAction SilentlyContinue }
 if ($fail -gt 0) { exit 1 }
 exit 0
