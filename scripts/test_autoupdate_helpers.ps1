@@ -1,4 +1,4 @@
-# Self-test for the helpers in epnd-autoupdate.ps1. Loads only the three
+# Self-test for the helpers in epnd-autoupdate.ps1. Loads only the four
 # helper functions (the updater's main body runs on load, so it is not
 # dot-sourced) and checks that a hang is cut at its limit and that a missing
 # task returns instead of blocking. Read-only: it never touches a real task.
@@ -7,8 +7,8 @@ $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $target = Join-Path $here 'epnd-autoupdate.ps1'
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($target, [ref]$null, [ref]$null)
-$fns = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in 'Invoke-Timed', 'Invoke-Schtasks', 'Get-InFlightBuild' }, $false)
-if (@($fns).Count -ne 3) { throw 'helpers not found in epnd-autoupdate.ps1' }
+$fns = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in 'Invoke-Timed', 'Invoke-Schtasks', 'Get-InFlightBuild', 'Test-RepairsStalled' }, $false)
+if (@($fns).Count -ne 4) { throw 'helpers not found in epnd-autoupdate.ps1' }
 foreach ($f in $fns) { Invoke-Expression $f.Extent.Text }
 
 $fail = 0
@@ -31,6 +31,13 @@ try {
   Set-Content -Path $part -Value 'half' -Encoding ascii
   $f = Get-InFlightBuild -PartHome $pd -Installed 'other'
   if (-not $f -or $f.Want -ne $sha) { Write-Host 'FAIL: a half download was not continued'; $fail++ } else { Write-Host 'ok: a half download is continued' }
+  # A run that died in the repairs lets the next one update first; a finished one does not.
+  foreach ($case in @(@('start', $true), @('repairs-last', $true), @('download', $false), @('done rc=0', $false))) {
+    Set-Content -Path (Join-Path $pd 'updater-progress.json') -Value ('{"step":"' + $case[0] + '"}') -Encoding ascii
+    if ((Test-RepairsStalled -EpnHome $pd) -ne $case[1]) { Write-Host "FAIL: after a run that ended at $($case[0])"; $fail++ } else { Write-Host "ok: after a run that ended at $($case[0])" }
+  }
+  Remove-Item (Join-Path $pd 'updater-progress.json')
+  if (Test-RepairsStalled -EpnHome $pd) { Write-Host 'FAIL: a first run skipped its repairs'; $fail++ } else { Write-Host 'ok: a first run repairs first' }
 } finally { Remove-Item -Recurse -Force $pd -ErrorAction SilentlyContinue }
 if ($fail -gt 0) { exit 1 }
 exit 0

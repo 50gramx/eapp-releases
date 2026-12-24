@@ -377,6 +377,17 @@ function Write-Step {
   } catch { }
 }
 
+# Test-RepairsStalled says whether the run before this one died in the repairs: its last
+# breadcrumb is still theirs. On a starved disk they alone outlast the scheduler's limit, so
+# a PC never reached the download that carried its cure (24 Dec 2026).
+function Test-RepairsStalled {
+  param([string]$EpnHome)
+  try {
+    $s = (Get-Content -Path (Join-Path $EpnHome 'updater-progress.json') -Raw -ErrorAction Stop | ConvertFrom-Json).step
+    return ($s -in 'start', 'repairs-last')
+  } catch { return $false }
+}
+
 # Get-BinVersion asks the binary on disk what it is. "epnd version" prints
 # "epnd <sha>"; anything else - an older build, a binary that will not run on
 # this machine - yields the empty string, reported as unknown rather than
@@ -543,15 +554,20 @@ $taskName = 'GramNode'
 $sums = "$base/checksums.txt"
 $tmp = Join-Path ([System.IO.Path]::GetTempPath()) ("epnd-update-" + [System.Guid]::NewGuid())
 New-Item -ItemType Directory -Force -Path $tmp | Out-Null
-Write-Step 'start'
+$RepairsLast = Test-RepairsStalled -EpnHome (Get-EpnHome)
+Write-Step $(if ($RepairsLast) { 'update-first' } else { 'start' })
 
 # BEFORE the network, and before any early exit: a node whose tasks are broken
 # needs repairing whether or not a new binary exists, and whether or not GitHub
-# is reachable at this moment.
-$repaired = Repair-GramTasks
-$logonEntry = Set-LogonEntry -Bin $bin -Dest $dest
-$started = Resume-GramNode -Bin $bin -Dest $dest
-Write-FleetEvent -Dest $dest -Repaired $repaired -Started $started -NeedsElevation $script:NeedsElevation -LogonEntry $logonEntry
+# is reachable at this moment. The one exception: when the last run died in here, the
+# update goes first and the repairs follow it.
+function Invoke-GramRepairs {
+  $repaired = Repair-GramTasks
+  $logonEntry = Set-LogonEntry -Bin $bin -Dest $dest
+  $started = Resume-GramNode -Bin $bin -Dest $dest
+  Write-FleetEvent -Dest $dest -Repaired $repaired -Started $started -NeedsElevation $script:NeedsElevation -LogonEntry $logonEntry
+}
+if (-not $RepairsLast) { Invoke-GramRepairs }
 
 # Get-StagedBuild returns the path of a build an earlier run already downloaded,
 # verified and staged for handover, when it is the build this run wants. Without
@@ -948,6 +964,10 @@ try {
     Update-Self -Base $base -SumsPath $sumsFile -Tmp $tmp
   }
   Remove-Item -Recurse -Force $tmp -ErrorAction SilentlyContinue
+}
+if ($RepairsLast) {
+  Write-Step 'repairs-last'
+  Invoke-GramRepairs
 }
 Write-Step "done rc=$rc"
 exit $rc
