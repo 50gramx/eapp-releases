@@ -319,7 +319,7 @@ jobs:
           $f = "windows/CMakeLists.txt"
           $c = [IO.File]::ReadAllText($f)
           $n = [regex]::Replace($c, '(?m)^set\(BINARY_NAME "[^"]*"\)', 'set(BINARY_NAME "${{ steps.brand.outputs.windows_binary_name }}")')
-          if ($n -eq $c) { throw "BINARY_NAME line not found in $f" }
+          if ($c -notmatch '(?m)^set\(BINARY_NAME "[^"]*"\)') { throw "BINARY_NAME line not found in $f" }
           [IO.File]::WriteAllText($f, $n)
           Select-String -Path $f -Pattern '^set\(BINARY_NAME' | ForEach-Object { $_.Line }
 
