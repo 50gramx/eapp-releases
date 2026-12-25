@@ -678,8 +678,11 @@ jobs:
             [ "$ok" = 1 ] || { echo "::error::$f not published"; exit 1; }
           done
 
-      - name: Rebuild the iOS apps (manual cascade for critical updates)
-        if: github.event_name == 'workflow_dispatch' && inputs.cascade_app_builds == true
+      - name: Let the iOS apps be considered again
+        # An app build that finds this job waiting for a Mac steps aside and ends, and GitHub's
+        # clock may not start it again for an hour (25 Dec 2026: run 462 stepped aside, no tick
+        # followed). The run started here decides as a tick does (ios_brands.py: priority, one
+        # shared-change upload per 24 h, nightly allowance), so it adds no build of its own.
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh workflow run build-eapp-ios.yml --repo "$GITHUB_REPOSITORY"
