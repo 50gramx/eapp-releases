@@ -110,6 +110,13 @@ def gh_json(args):
     return [line for line in out.splitlines() if line.strip()]
 
 
+# The last step of ios-lib (build-epnd.yml), which runs once the library is published and starts
+# this workflow. From then on the job neither waits for a Mac nor holds one for longer than seconds.
+# Counted as waiting, it made the very run it had started put every app off (25 Dec 2026, run 471:
+# "gram library build waiting for a Mac: yes", with the library already published).
+LIBRARY_PUBLISHED_STEP = "Let the iOS apps be considered again"
+
+
 def live_jobs():
     """Jobs of this repo's queued or running workflow runs (not this run's).
 
@@ -126,11 +133,19 @@ def live_jobs():
             if rid == me:
                 continue
             for jl in gh_json(["repos/%s/actions/runs/%s/jobs?per_page=100" % (repo, rid),
-                               "--jq", ".jobs[] | [.name, .status, ((.labels // []) | join(\",\"))] | @tsv"]):
-                name, st, labels = jl.split("\t")
-                if st != "completed":
+                               "--jq", ".jobs[] | [.name, .status, ((.labels // []) | join(\",\")), "
+                                       "([(.steps // [])[] | select(.status == \"in_progress\" or "
+                                       ".status == \"completed\") | .name] | join(\"|\"))] | @tsv"]):
+                name, st, labels, steps = jl.split("\t")
+                if st != "completed" and not library_published(path, name, steps):
                     jobs.append({"path": path, "name": name, "macos": "macos" in labels})
     return jobs
+
+
+def library_published(path, name, steps):
+    """True for the library job once it has published and is only starting this workflow."""
+    return (path.endswith("build-epnd.yml") and name == "ios-lib"
+            and LIBRARY_PUBLISHED_STEP in steps.split("|"))
 
 
 def gate(jobs):

@@ -46,6 +46,35 @@ class Gate(unittest.TestCase):
         self.assertEqual(mac, 3)  # the ubuntu job is not counted
 
 
+class LibraryPublished(unittest.TestCase):
+    """The library's last step starts this workflow: that run must not see the library as waiting."""
+
+    def jobs(self, steps):
+        def fake(args):
+            if "/jobs?" in args[0]:
+                return ["ios-lib\tin_progress\tmacos-latest\t" + steps]
+            return ["7\t" + EPND] if "status=in_progress" in args[0] else []
+
+        real, ib.gh_json = ib.gh_json, fake
+        os.environ["GITHUB_REPOSITORY"] = "o/r"
+        try:
+            return ib.live_jobs()
+        finally:
+            ib.gh_json = real
+
+    def test_still_building_is_waiting(self):
+        for steps in ("", "Set up job|Build the library"):
+            self.assertTrue(ib.gate(self.jobs(steps))[0])
+
+    def test_published_is_not_waiting_and_holds_no_mac(self):
+        self.assertEqual(self.jobs("Build the library|" + ib.LIBRARY_PUBLISHED_STEP), [])
+
+    def test_the_step_is_in_the_workflow(self):
+        here = os.path.dirname(os.path.abspath(__file__))
+        with open(os.path.join(here, "workflows", "build-epnd.yml"), encoding="utf-8") as f:
+            self.assertIn("- name: " + ib.LIBRARY_PUBLISHED_STEP + "\n", f.read())
+
+
 class AppSlots(unittest.TestCase):
     def test_library_waiting_means_no_app(self):
         self.assertEqual(ib.app_slots(True, 0, 0), 0)
