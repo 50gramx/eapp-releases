@@ -411,6 +411,42 @@ function Test-RepairsStalled {
   } catch { return $false }
 }
 
+# Invoke-Guest runs a program in the gram's Linux guest and returns what it printed, or
+# $null when it did not end in time. The arguments are one string: Start-Process joins an
+# array without quoting it.
+function Invoke-Guest {
+  param([string]$Arguments, [int]$Seconds = 60)
+  $exe = Join-Path $env:SystemRoot 'System32\wsl.exe'
+  if (-not (Test-Path $exe)) { return $null }
+  $out = [System.IO.Path]::GetTempFileName()
+  try {
+    $p = Start-Process -FilePath $exe -ArgumentList $Arguments -WindowStyle Hidden -PassThru -RedirectStandardOutput $out
+    if (-not $p.WaitForExit($Seconds * 1000)) { try { $p.Kill() } catch { }; return $null }
+    return ([System.IO.File]::ReadAllText($out) -replace "`0", '')
+  } catch { return $null } finally { Remove-Item $out -Force -ErrorAction SilentlyContinue }
+}
+
+# A STARVED DISK IS CURED BEFORE THE DOWNLOAD THAT CARRIES THE CURE (25 Dec 2026).
+#
+# The cluster's policy controllers ship with a 128 MiB limit, less than their own program
+# needs. On one PC a controller sat at that limit and read its program from disk at 540 MB/s
+# without pause: 75 TB in all. The gram could not start and this updater could not fetch even
+# its checksums, so the build that raises the limit never arrived. This raises it on the
+# running controllers, in the kernel, because the cluster's own API was too slow to answer.
+# The gram makes it lasting when it starts (guest_controllers_room.go).
+#
+# No double quote may stand in this script: it travels inside a pair of them.
+$GuestRoomScript = 'for p in $(pgrep -f ko-app/); do d=/sys/fs/cgroup$(sed -n s/^0:://p /proc/$p/cgroup); for x in $(dirname $d) $d; do case $(cat $x/memory.max 2>/dev/null) in 134217728) echo 402653184 > $x/memory.max && echo raised $p;; esac; done; done; echo looked'
+function Add-GuestControllerRoom {
+  param([string]$Script = $GuestRoomScript)
+  # Never start a guest that is stopped.
+  $running = Invoke-Guest -Arguments '--list --running --quiet'
+  if (-not $running -or $running -notmatch '(?m)^\s*epn-ubuntu\s*$') { return 'guest not running' }
+  $said = Invoke-Guest -Arguments ('-d epn-ubuntu -u root --exec sh -c "' + $Script + '"')
+  if ($null -eq $said) { return 'no answer' }
+  return $said.Trim()
+}
+
 # Get-BinVersion asks the binary on disk what it is. "epnd version" prints
 # "epnd <sha>"; anything else - an older build, a binary that will not run on
 # this machine - yields the empty string, reported as unknown rather than
@@ -589,6 +625,13 @@ function Invoke-GramRepairs {
   $logonEntry = Set-LogonEntry -Bin $bin -Dest $dest
   $started = Resume-GramNode -Bin $bin -Dest $dest
   Write-FleetEvent -Dest $dest -Repaired $repaired -Started $started -NeedsElevation $script:NeedsElevation -LogonEntry $logonEntry
+}
+# Only for a gram that does not answer: a healthy one has done this itself.
+if (-not (Test-DaemonAnswering)) {
+  $room = Add-GuestControllerRoom
+  Write-Step "controllers: $($room -replace '[^A-Za-z0-9 ]', ' ')"
+  # The breadcrumb the next run reads must still be this phase's.
+  Write-Step $(if ($RepairsLast) { 'update-first' } else { 'start' })
 }
 if (-not $RepairsLast) { Invoke-GramRepairs }
 $RepairsOverran = (-not $RepairsLast) -and ((Get-Date) -gt $RunDeadline)

@@ -1,4 +1,4 @@
-# Self-test for the helpers in epnd-autoupdate.ps1. Loads only the five
+# Self-test for the helpers in epnd-autoupdate.ps1. Loads only the seven
 # helper functions (the updater's main body runs on load, so it is not
 # dot-sourced) and checks that a hang is cut at its limit and that a missing
 # task returns instead of blocking. Read-only: it never touches a real task.
@@ -7,8 +7,8 @@ $ErrorActionPreference = 'Stop'
 $here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $target = Join-Path $here 'epnd-autoupdate.ps1'
 $ast = [System.Management.Automation.Language.Parser]::ParseFile($target, [ref]$null, [ref]$null)
-$fns = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in 'Invoke-Timed', 'Invoke-Schtasks', 'Get-InFlightBuild', 'Test-RepairsStalled', 'Get-GramProcess' }, $false)
-if (@($fns).Count -ne 5) { throw 'helpers not found in epnd-autoupdate.ps1' }
+$fns = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.FunctionDefinitionAst] -and $n.Name -in 'Invoke-Timed', 'Invoke-Schtasks', 'Get-InFlightBuild', 'Test-RepairsStalled', 'Get-GramProcess', 'Invoke-Guest', 'Add-GuestControllerRoom' }, $false)
+if (@($fns).Count -ne 7) { throw 'helpers not found in epnd-autoupdate.ps1' }
 foreach ($f in $fns) { Invoke-Expression $f.Extent.Text }
 
 $fail = 0
@@ -24,6 +24,12 @@ $me = Get-Process -Id $PID
 $found = @(Get-GramProcess -Name $me.ProcessName | Where-Object { $_.ProcessId -eq $PID })
 if ($found.Count -ne 1 -or $found[0].ExecutablePath -ne $me.Path) { Write-Host 'FAIL: a running program was not found'; $fail++ } else { Write-Host 'ok: a running program is found with its path' }
 if (@(Get-GramProcess -Name 'no-such-epnd-selftest').Count -ne 0) { Write-Host 'FAIL: found a program that is not running'; $fail++ } else { Write-Host 'ok: a program that is not running gives nothing' }
+
+# The guest script reaches the guest whole, and a limit that is not the shipped one is left alone.
+$GuestRoomScript = $ast.FindAll({ param($n) $n -is [System.Management.Automation.Language.AssignmentStatementAst] -and $n.Left.Extent.Text -eq '$GuestRoomScript' }, $false)[0].Right.Expression.Value
+if ($GuestRoomScript -match '"') { Write-Host 'FAIL: a double quote ends the guest script early'; $fail++ } else { Write-Host 'ok: the guest script holds no double quote' }
+$said = Add-GuestControllerRoom -Script ($GuestRoomScript -replace '134217728', 'no-such-limit')
+if ($said -notin 'guest not running', 'no answer', 'looked') { Write-Host "FAIL: the guest script did not run as written: $said"; $fail++ } else { Write-Host "ok: guest script ($said)" }
 
 # Which kept download is finished first: a half one, never a whole one (24 Dec 2026).
 $pd = Join-Path ([System.IO.Path]::GetTempPath()) ("epnd-selftest-" + [guid]::NewGuid().ToString('N'))
