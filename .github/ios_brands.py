@@ -73,6 +73,9 @@ MAC_RUNNERS = 2
 # otherwise stack up runs that all wait for the same Macs). The rest stay free
 # for the gram library (build-epnd.yml, job ios-lib) and macOS app builds.
 APP_SLOTS = 1
+# A brand asked for by name may be the second build (28 Dec 2026: Identity and Portfolio ran
+# side by side, runs 522 and 523). MAC_RUNNERS and the library-first rule still hold.
+NAMED_SLOTS = 2
 # Identical failures (same inputs) before a brand stops taking a Mac. A brand
 # that fails the same way every time is skipped until its inputs change.
 FAIL_LIMIT = 3
@@ -178,12 +181,12 @@ def library_at_least(lib, minimum):
     return r.returncode == 0 and r.stdout.strip() in ("ahead", "identical")
 
 
-def app_slots(library_waiting, ios_running, mac_running):
+def app_slots(library_waiting, ios_running, mac_running, limit=APP_SLOTS):
     """How many app builds may start in this run: none while the gram library waits,
-    else up to APP_SLOTS across runs and never past MAC_RUNNERS macOS jobs."""
+    else up to `limit` across runs and never past MAC_RUNNERS macOS jobs."""
     if library_waiting:
         return 0
-    return max(0, min(APP_SLOTS - ios_running, MAC_RUNNERS - mac_running))
+    return max(0, min(limit - ios_running, MAC_RUNNERS - mac_running))
 
 
 def failure_record(brand):
@@ -330,7 +333,8 @@ def main():
     # library and the macOS workflow too). A brand already queued or running is not
     # queued again (its build would wait behind the first in the same group).
     library_waiting, inflight, ios_running, mac_running = gate(jobs)
-    slots = app_slots(library_waiting, ios_running, mac_running)
+    limit = NAMED_SLOTS if forced and only else APP_SLOTS
+    slots = app_slots(library_waiting, ios_running, mac_running, limit)
     lib_commit = os.environ.get("LIB_COMMIT", "")
     min_cfg = priority_config().get("min_gram_library") or {}
     min_brands, minimum = set(min_cfg.get("brands") or []), (min_cfg.get("epnd_commit") or "").strip()
@@ -355,7 +359,7 @@ def main():
         if len(todo) >= slots:
             if slots == 0:
                 why = "no free Mac: %d app builds and %d macOS jobs running or queued (limits %d and %d)" % (
-                    ios_running, mac_running, APP_SLOTS, MAC_RUNNERS)
+                    ios_running, mac_running, limit, MAC_RUNNERS)
             else:
                 why = "waits for a later run: %d app slot(s) free now" % slots
             deferred.append((b, why))
@@ -384,7 +388,7 @@ def main():
     lines.append("- gram library (epnd-latest): %s; build waiting for a Mac: %s"
                  % (os.environ.get("LIB_COMMIT") or "none published", "yes" if library_waiting else "no"))
     lines.append("- macOS jobs running or queued: %d of %d; iOS app builds running: %d of %d"
-                 % (mac_running, MAC_RUNNERS, ios_running, APP_SLOTS))
+                 % (mac_running, MAC_RUNNERS, ios_running, limit))
     if skipped_failing:
         lines.append("- skipped after repeated identical failures (until the inputs change): %s"
                      % "; ".join("%s (%d times: %s)" % s_ for s_ in skipped_failing))
