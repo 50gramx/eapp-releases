@@ -26,20 +26,29 @@ import base64,json,time,datetime
 n=datetime.datetime.now(datetime.timezone.utc); f=lambda t:t.strftime("%Y-%m-%dT%H:%M:%SZ"); b=lambda x:base64.urlsafe_b64encode(x).decode().rstrip("=")
 r={"v":1,"action":"sign-in","requester":{"brand_id":"portfolio","bundle_id":"com.fiftygramx.fifty.zero.portfolio","gram_did":"did:epn:check"},"subject":{"gramx":"personal"},"scope":["sign-in.basic","companies"],"nonce":"check-%d"%time.time(),"issued_at":f(n),"expires_at":f(n+datetime.timedelta(seconds=300)),"return_to":{"universal_link":"https://50gramx.com/handoff/v1/return/portfolio","app_scheme":"fiftygramx-portfolio://handoff"},"signature":b(b"0"*64),"payload_b64":b(b"{}")}
 print("fiftygramxidentity://handoff/v1/sign-in?request="+b(json.dumps(r).encode()))'; }
-shot() { xcrun simctl io "$UDID" screenshot "$OUT/$1.png" >/dev/null 2>&1; if "$OCR" "$OUT/$1.png" | grep -qi "approve request"; then echo "$1: approve page YES"; return 0; fi
-  if "$OCR" "$OUT/$1.png" | grep -qiE '^open in|open in .identity'; then echo "$1: iOS asks before opening"; fi; echo "$1: approve page NO"; return 1; }
+# Opening the page is not enough: on 28 Dec 2026 it opened empty and this said PASS. Each case names
+# the words that must be on screen.
+shot() { # $1 = name, the rest = words that must show
+  local name=$1 ok=0 text; shift
+  xcrun simctl io "$UDID" screenshot "$OUT/$name.png" >/dev/null 2>&1; text=$("$OCR" "$OUT/$name.png")
+  for w in "approve request" "$@"; do
+    if echo "$text" | grep -qi -- "$w"; then echo "$name: '$w' YES"; else echo "$name: '$w' NO"; ok=1; fi
+  done
+  return $ok; }
 stage() { echo "--- $1"; echo "HANDOFFTRACE errors so far $(grep -cE 'Unhandled Exception|EXCEPTION CAUGHT|Null check' "$OUT/trace.log")"; grep -oE 'HANDOFFTRACE [A-Za-z0-9=. -]+' "$OUT/trace.log" | tail -n +$((SEEN + 1)); SEEN=$(grep -c HANDOFFTRACE "$OUT/trace.log"); }
 SEEN=0; rc=0
 # A simulator stops a link from outside at "Open in ...?", so the app hands it to its own entry
 # point (HANDOFF_URL, read only by the check branch): 45 s after launch, and during launch.
-ask() { # $1 = seconds after launch, $2 = seconds to wait, $3 = name
+ask() { # $1 = seconds after launch, $2 = seconds to wait, $3 = signed in (1) or not (0), $4 = name, the rest = words
+  local after=$1 wait=$2 person=$3 name=$4; shift 4
   xcrun simctl terminate "$UDID" "$BID" >/dev/null 2>&1; sleep 3
-  SIMCTL_CHILD_HANDOFF_URL="$(link)" SIMCTL_CHILD_HANDOFF_AFTER="$1" xcrun simctl launch "$UDID" "$BID" >/dev/null
-  if [ "$1" != 0 ]; then sleep "$(($1 - 5))"; xcrun simctl io "$UDID" screenshot "$OUT/$3-before.png" >/dev/null 2>&1; fi
-  sleep "$2"; stage "$3"; shot "$3" || rc=1
+  SIMCTL_CHILD_HANDOFF_URL="$(link)" SIMCTL_CHILD_HANDOFF_AFTER="$after" SIMCTL_CHILD_HANDOFF_SIGNED_IN="$person" xcrun simctl launch "$UDID" "$BID" >/dev/null
+  if [ "$after" != 0 ]; then sleep "$((after - 5))"; xcrun simctl io "$UDID" screenshot "$OUT/$name-before.png" >/dev/null 2>&1; fi
+  sleep "$wait"; stage "$name"; shot "$name" "$@" || rc=1
 }
-ask 45 25 1-open
-ask 0 60 2-closed
+ask 45 25 1 1-open-signed-in "asks to know" "if you approve" "decline"
+ask 0 60 1 2-closed-signed-in "asks to know" "if you approve" "decline"
+ask 0 60 0 3-closed-signed-out "sign in once" "continue with google"
 kill $LOGPID 2>/dev/null
 [ $rc = 0 ] && echo "handoff: PASS" || echo "handoff: FAIL"
 exit $rc
