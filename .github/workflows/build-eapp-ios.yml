@@ -73,6 +73,14 @@ on:
         required: false
         default: '0'
         type: string
+      mac:
+        # 28 Dec 2026: GitHub ran short of arm64 Macs and three runs in an hour were never
+        # started. The Intel image has the same macOS and Xcode; it compiles more slowly.
+        description: The Mac to build on (macos-26-intel when arm64 Macs are short)
+        required: false
+        default: macos-latest
+        type: choice
+        options: [macos-latest, macos-26-intel]
   # Every 15 minutes, off the :00/:15/:30/:45 marks. The check job compares the
   # eapp-live, contracts and in-app gram SHAs (through each brand's fingerprint) with
   # its last-built marker, so a new SHA set builds once and an unchanged one does nothing.
@@ -158,7 +166,7 @@ jobs:
   build:
     needs: check
     if: needs.check.outputs.any == 'true'
-    runs-on: macos-latest
+    runs-on: ${{ inputs.mac || 'macos-latest' }}
     # One brand's build at a time, but different brands in parallel. Never cancelled:
     # a second build of the same brand waits for the first.
     concurrency:
@@ -835,6 +843,7 @@ jobs:
           RUN_ID: ${{ github.run_id }}
           RETRY: ${{ inputs.retry || '0' }}
           BRAND_ID_IN: ${{ inputs.brand_id }}
+          MAC: ${{ inputs.mac || 'macos-latest' }}
         run: |
           set -uo pipefail
           case "$RETRY" in ''|*[!0-9]*) RETRY=0 ;; esac
@@ -853,8 +862,8 @@ jobs:
             exit 0
           fi
           if [ -n "$BRAND_ID_IN" ]; then
-            gh workflow run build-eapp-ios.yml --repo "$REPO" -f brand_id="$BRAND_ID_IN" -f retry="$((RETRY + 1))"
+            gh workflow run build-eapp-ios.yml --repo "$REPO" -f brand_id="$BRAND_ID_IN" -f retry="$((RETRY + 1))" -f mac="$MAC"
           else
-            gh workflow run build-eapp-ios.yml --repo "$REPO" -f retry="$((RETRY + 1))"
+            gh workflow run build-eapp-ios.yml --repo "$REPO" -f retry="$((RETRY + 1))" -f mac="$MAC"
           fi
           echo "requeued as retry $((RETRY + 1))"
