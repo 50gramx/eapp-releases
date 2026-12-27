@@ -1,0 +1,255 @@
+name: Check - Identity opens a sign-in request
+
+# Portfolio's "Sign in with Identity" opened Identity and no request appeared (27 Dec 2026), while
+# every unit test passed. This sends the real link to the real app on a simulator. No signing, no
+# upload. Steps marked (as build-eapp-ios) are the same as in that workflow.
+on:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: eapp-live branch or commit
+        required: false
+        default: main
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: check-identity-handoff
+  cancel-in-progress: true
+
+jobs:
+  handoff:
+    runs-on: macos-latest
+    timeout-minutes: 60
+    env:
+      BRAND_ID: identity
+      RELEASE_CHANNEL: nightly
+    steps:
+      - name: Checkout eapp-live (private, read-only token)
+        uses: actions/checkout@v4
+        with:
+          repository: 50gramx/eapp-live
+          token: ${{ secrets.CI_READ_TOKEN }}
+          ref: ${{ inputs.ref }}
+
+      - name: Setup Flutter
+        uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.44.3'
+          channel: stable
+          cache: true
+
+      - name: Private dependencies
+        # THE TOKEN MUST SURVIVE A REDIRECT. On the macOS runners GitHub answers
+        # the clone of bharatsphere-app with a redirect to ".../bharatsphere-app.git/",
+        # git drops the credentials carried in the rewritten URL, and pub fails
+        # "could not read Username ... Device not configured" (iOS 11-05 07:22,
+        # 11-06 18:10; macOS 11-05 08:57, 11-06 08:55). A credential stored for
+        # github.com is offered again after the redirect, so the token lives
+        # there as well as in the rewrite.
+        env:
+          CI_READ_TOKEN: ${{ secrets.CI_READ_TOKEN }}
+        run: |
+          git config --global url."https://${CI_READ_TOKEN}@github.com/".insteadOf "https://github.com/"
+          git config --global credential.https://github.com.helper store
+          echo "https://x-access-token:${CI_READ_TOKEN}@github.com" > "$HOME/.git-credentials"
+          chmod 600 "$HOME/.git-credentials"
+
+      - name: Generated mesh code follows the contracts
+        env:
+          GH_TOKEN: ${{ secrets.CI_READ_TOKEN }}
+        run: node tool/ci/follow_mesh_code.mjs pubspec.yaml
+
+      - name: Dependencies
+        # A CACHED CLONE OF A PRIVATE PACKAGE IS NOT REUSED. The pub cache kept a
+        # clone of bharatsphere-app whose remote had no ".git"; GitHub redirects
+        # that to ".../bharatsphere-app.git/", git drops the token on the
+        # redirect, and the fetch failed with "could not read Username" (iOS build
+        # 2026-11-05 07:22 UTC) as soon as main moved. Cloned fresh, from the URL
+        # in pubspec.yaml, the token above applies.
+        run: |
+          rm -rf "$PUB_CACHE"/git/cache/bharatsphere-app-*
+          # Swift Package Manager stays on: off, the archive's compile took
+          # 18.5 min against 12.1 (run 43317793683), measured then reverted.
+          flutter pub get
+
+      - name: Checkout brand contracts
+        uses: actions/checkout@v4
+        with:
+          repository: 50gramx/eapp-interaction-contracts
+          token: ${{ secrets.CI_READ_TOKEN }}
+          path: contracts
+
+      - name: Snapshot the contracts into the app
+        run: node tool/ci/snapshot_contracts.mjs --contracts-root ".ci/eapp-interaction-contracts" --out assets/contracts_snapshot.json
+
+      - name: Resolve the brand
+        id: brand
+        run: |
+          node tool/ci/resolve_contract_delivery.mjs             --contracts-root ".ci/eapp-interaction-contracts"             --brand-id "$BRAND_ID" --platform ios --channel "$RELEASE_CHANNEL"             --github-output "$GITHUB_OUTPUT" --output brand-delivery.json
+
+      - name: Brand the iOS project
+        env:
+          BUNDLE_ID: ${{ steps.brand.outputs.ios_bundle_id }}
+          TEAM_ID: ${{ steps.brand.outputs.ios_team_id }}
+          DISPLAY: ${{ steps.brand.outputs.ios_display_name || steps.brand.outputs.brand_display_name }}
+          GOOGLE_IOS_CLIENT_ID: ${{ steps.brand.outputs.ios_google_client_id }}
+        run: |
+          set -euo pipefail
+          test -n "$BUNDLE_ID" || { echo "the brand contract names no iOS bundle id"; exit 1; }
+          PBX=ios/Runner.xcodeproj/project.pbxproj
+          # The app target and its tests; the tests keep their own suffix.
+          # THE ENTITLEMENTS (Dec 2026): passkeys for 50gramx.com (associated
+          # domain webcredentials) and the keychain group the store apps share
+          # (one Firebase sign-in across them). Set on the app target only; the
+          # tests keep none. Automatic signing adds these capabilities to the
+          # App ID when the profile is made, so no certificate or profile is
+          # created here.
+          test -f ios/Runner/Runner.entitlements || { echo "ios/Runner/Runner.entitlements is missing"; exit 1; }
+          sed -i '' "s|PRODUCT_BUNDLE_IDENTIFIER = com.example.eappLive;|PRODUCT_BUNDLE_IDENTIFIER = $BUNDLE_ID; DEVELOPMENT_TEAM = $TEAM_ID; CODE_SIGN_STYLE = Automatic; CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;|" "$PBX"
+          grep -c "CODE_SIGN_ENTITLEMENTS = Runner/Runner.entitlements;" "$PBX"
+          sed -i '' "s/PRODUCT_BUNDLE_IDENTIFIER = com.example.eappLive.RunnerTests;/PRODUCT_BUNDLE_IDENTIFIER = $BUNDLE_ID.RunnerTests;/" "$PBX"
+          grep -c "PRODUCT_BUNDLE_IDENTIFIER = $BUNDLE_ID;" "$PBX"
+          P=ios/Runner/Info.plist
+          /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName $DISPLAY" "$P"
+          # Only standard HTTPS/TLS: no export-compliance question per build.
+          /usr/libexec/PlistBuddy -c "Delete :ITSAppUsesNonExemptEncryption" "$P" 2>/dev/null || true
+          /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" "$P"
+          echo "bundle $BUNDLE_ID, team $TEAM_ID, shown as $DISPLAY"
+          # GOOGLE (Dec 2026): the brand contract's ios.google-client-id, only when the
+          # founder has supplied it. Nothing is invented: without it no URL scheme is
+          # added and the build says so, and native Google stays "not configured".
+          # ONE URL TYPE carries both schemes: GramX's own (the store apps ask iOS
+          # whether GramX is installed, so only GramX registers it) and the reversed
+          # client id. Written only for the GramX brand (evo) and when the client id exists.
+          GID_PREFIX=""
+          if [ -n "$GOOGLE_IOS_CLIENT_ID" ]; then
+            GID_PREFIX=$(printf '%s' "$GOOGLE_IOS_CLIENT_ID" | sed 's|\.apps\.googleusercontent\.com$||')
+            test -n "$GID_PREFIX" || { echo "the brand's google-client-id is not an iOS client id"; exit 1; }
+            /usr/libexec/PlistBuddy -c "Add :GIDClientID string $GOOGLE_IOS_CLIENT_ID" "$P"
+          fi
+          # The sign-in holder (Identity, sign-in-holder in its brand contract) registers
+          # fiftygramxidentity, so the other store apps can ask iOS whether it is installed.
+          # EVERY APP REGISTERS ITS OWN fiftygramx-<brand> (19 Dec 2026): the Identity app's
+          # answer comes back app to app on the caller's return_to.app_scheme
+          # (fiftygramx-<brand>://handoff, which the holder's gram checks belongs to the
+          # caller). Portfolio sent fiftygramx-portfolio but never registered it, so the
+          # answer had no way back except the website.
+          if [ -n "${BRAND_ID:-}" ]; then
+            /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes array" "$P" 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0 dict" "$P" 2>/dev/null || true
+            /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes array" "$P" 2>/dev/null || true
+            N=0
+            /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:$N string fiftygramx-$BRAND_ID" "$P"
+            N=$((N + 1))
+            if [ "${BRAND_ID:-}" = "evo" ]; then
+              /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:$N string fiftygramx" "$P"
+              N=$((N + 1))
+            fi
+            if [ "${BRAND_ID:-}" = "identity" ]; then
+              /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:$N string fiftygramxidentity" "$P"
+              N=$((N + 1))
+            fi
+            if [ -n "$GID_PREFIX" ]; then
+              /usr/libexec/PlistBuddy -c "Add :CFBundleURLTypes:0:CFBundleURLSchemes:$N string com.googleusercontent.apps.$GID_PREFIX" "$P"
+            fi
+          fi
+          echo "google client id: ${GID_PREFIX:+set}${GID_PREFIX:-not in the brand contract, native Google not configured}"
+
+      - name: Say why the app asks for each sensor
+        run: |
+          set -euo pipefail
+          P=ios/Runner/Info.plist
+          # plutil takes the text as its own argument. PlistBuddy parsed it as a
+          # command, and an apostrophe ("region's") silently dropped the key:
+          # build 1007 was refused for NSPhotoLibraryUsageDescription.
+          put(){
+            plutil -replace "$1" -string "$2" "$P"
+            test "$(plutil -extract "$1" raw -o - "$P")" = "$2" || { echo "$1 did not land in $P"; exit 1; }
+          }
+          put NSCameraUsageDescription "Capture photos of a place so the network can build its 3D map."
+          put NSLocationWhenInUseUsageDescription "Place you on the map and tag each photo with where it was taken."
+          put NSMotionUsageDescription "Use the compass and motion to face the map the way you face."
+          put NSMicrophoneUsageDescription "Talk with Evo and people standing in the same region."
+          # App Store Connect refuses an upload whose code can reach a protected
+          # API without a reason, whether or not the app ever calls it.
+          put NSPhotoLibraryUsageDescription "Choose photos to share or to add to a region's map."
+          put NSPhotoLibraryAddUsageDescription "Save photos and captures you make in the app."
+          put NSLocationAlwaysAndWhenInUseUsageDescription "Place you on the map and tag each photo with where it was taken."
+          put NSLocationAlwaysUsageDescription "Place you on the map and tag each photo with where it was taken."
+          put NSBluetoothAlwaysUsageDescription "Find nearby devices of yours on the network."
+          put NSContactsUsageDescription "Invite people you know to your gramx."
+          put NSCalendarsUsageDescription "Add events from your gramx to your calendar."
+          put NSSpeechRecognitionUsageDescription "Turn what you say to Evo into text."
+          put NSFaceIDUsageDescription "Unlock your keys on this device."
+          put NSLocalNetworkUsageDescription "Reach your own grams on the same network."
+
+      - name: Cache Pods
+        uses: actions/cache@v4
+        with:
+          path: ios/Pods
+          key: ios-pods-${{ hashFiles('pubspec.lock', 'ios/Podfile', 'ios/Podfile.lock') }}
+          restore-keys: ios-pods-
+
+      - name: Checkout the validation scripts
+        uses: actions/checkout@v4
+        with:
+          path: .validate-tools
+
+      - name: Simulator build
+        env:
+          GOOGLE_IOS_CLIENT_ID: ''
+        run: |
+          set -uo pipefail
+          rm -f ios/epnd_ios/ios/libepnd.a
+          printf '{"build_id": 0, "brand": "identity"}\n' > assets/build_info.json
+          (cd ios && { pod install || pod install --repo-update; }) > "$RUNNER_TEMP/pods.log" 2>&1 || { echo "pods did not resolve"; exit 1; }
+          DEFINES=(
+            --dart-define=BRAND_ID="${{ steps.brand.outputs.brand_id }}"
+            --dart-define=ENVIRONMENT="${{ steps.brand.outputs.brand_environment }}"
+            --dart-define=BRAND_DISPLAY_NAME="${{ steps.brand.outputs.brand_display_name }}"
+            --dart-define=BRAND_PRODUCT_NAME="${{ steps.brand.outputs.brand_product_name }}"
+            --dart-define=BRAND_WINDOW_TITLE="${{ steps.brand.outputs.brand_window_title }}"
+            --dart-define=BRAND_LOGO="${{ steps.brand.outputs.brand_logo }}"
+            --dart-define=BRAND_SESSION_FILE="${{ steps.brand.outputs.brand_session_file }}"
+            --dart-define=BRAND_SINGLETON_NAME="${{ steps.brand.outputs.brand_singleton_name }}"
+            --dart-define=BRAND_ORGANISATION="${{ steps.brand.outputs.brand_organisation }}"
+            --dart-define=BRAND_COMMUNITY_CODE="${{ steps.brand.outputs.brand_community_code }}"
+            --dart-define=BRAND_SHOW_APP_LIBRARY="${{ steps.brand.outputs.brand_show_app_library }}"
+            --dart-define=BRAND_SHOW_PRIVATE_SPACE_TILE="${{ steps.brand.outputs.brand_show_private_space_tile }}"
+            --dart-define=BRAND_SHOW_HISTORY="${{ steps.brand.outputs.brand_show_history }}"
+            --dart-define=BRAND_SHOW_PANE_SWITCHER="${{ steps.brand.outputs.brand_show_pane_switcher }}"
+            --dart-define=BRAND_SHOW_SPOTLIGHT="${{ steps.brand.outputs.brand_show_spotlight }}"
+            --dart-define=BRAND_SHOW_OPEN_TABS_SUMMARY="${{ steps.brand.outputs.brand_show_open_tabs_summary }}"
+            --dart-define=BRAND_SHOW_OPEN_COMMUNITIES_SUMMARY="${{ steps.brand.outputs.brand_show_open_communities_summary }}"
+            --dart-define=BRAND_SHOW_USER_DETAILS="${{ steps.brand.outputs.brand_show_user_details }}"
+            --dart-define=BRAND_SHOW_OPEN_PAGES_TABS="${{ steps.brand.outputs.brand_show_open_pages_tabs }}"
+            --dart-define=BRAND_CLEAR_SESSION_ON_START="${{ steps.brand.outputs.brand_clear_session_on_start }}"
+            --dart-define=BRAND_UNBOUNDED_SOLUTION_NAV="${{ steps.brand.outputs.brand_unbounded_solution_nav }}"
+            --dart-define=BRAND_SHOW_WALLPAPER_CREDIT="${{ steps.brand.outputs.brand_show_wallpaper_credit }}"
+            --dart-define=BRAND_SHOW_AUTO_APP_SELECTOR="${{ steps.brand.outputs.brand_show_auto_app_selector }}"
+            --dart-define=BRAND_PREFERRED_WALLPAPER="${{ steps.brand.outputs.brand_preferred_wallpaper }}"
+            --dart-define=BRAND_NAVIGATION_JSON_B64="${{ steps.brand.outputs.brand_navigation_json_b64 }}"
+          )
+          if [ -n "${GOOGLE_IOS_CLIENT_ID:-}" ]; then
+            DEFINES+=(--dart-define=GOOGLE_IOS_CLIENT_ID="$GOOGLE_IOS_CLIENT_ID")
+          fi
+          # The same defines for the simulator validation at the end of this job.
+          flutter build ios --simulator --debug --no-codesign "${DEFINES[@]}" > "$RUNNER_TEMP/build.log" 2>&1 \
+            || { echo "simulator build failed"; grep -oE '[A-Za-z0-9_./-]+\.(dart|swift):[0-9]+:[0-9]+: (Error|error)' "$RUNNER_TEMP/build.log" | sort -u | head -20; exit 1; }
+
+      - name: Ask Identity to sign in to Portfolio
+        env:
+          BUNDLE_ID: ${{ steps.brand.outputs.ios_bundle_id }}
+        run: bash .validate-tools/.github/scripts/sim-handoff.sh build/ios/iphonesimulator/Runner.app "$BUNDLE_ID" "$RUNNER_TEMP/handoff"
+
+      - name: Keep the screens
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: identity-handoff-${{ github.run_number }}
+          path: ${{ runner.temp }}/handoff
+          if-no-files-found: warn
+          retention-days: 7
