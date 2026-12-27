@@ -11,6 +11,17 @@ on:
   schedule:
     - cron: '13,43 * * * *'
   workflow_dispatch:
+    inputs:
+      ref:
+        description: Check this eapp-live branch instead of main (nothing is recorded)
+        required: false
+        default: ''
+        type: string
+      test:
+        description: Run only this test file (blank = every test)
+        required: false
+        default: ''
+        type: string
 
 permissions:
   contents: write
@@ -31,7 +42,8 @@ jobs:
         id: latest
         env:
           GH_TOKEN: ${{ secrets.CI_READ_TOKEN }}
-        run: echo "sha=$(gh api repos/50gramx/eapp-live/commits/main --jq .sha)" >> "$GITHUB_OUTPUT"
+          REF: ${{ inputs.ref || 'main' }}
+        run: echo "sha=$(gh api "repos/50gramx/eapp-live/commits/$REF" --jq .sha)" >> "$GITHUB_OUTPUT"
       - name: Decide whether this SHA is new
         id: compare
         run: |
@@ -87,11 +99,13 @@ jobs:
         run: bash "$GITHUB_WORKSPACE/.github/scripts/quiet-run.sh" "analyze" flutter analyze
       - name: Test
         working-directory: eapp-live
-        run: bash "$GITHUB_WORKSPACE/.github/scripts/quiet-run.sh" "test" flutter test
+        env:
+          ONLY: ${{ inputs.test }}
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/quiet-run.sh" "test" flutter test ${ONLY:+"$ONLY"}
 
   record:
     needs: [check, validate]
-    if: always() && needs.check.outputs.should_run == 'true'
+    if: always() && needs.check.outputs.should_run == 'true' && !inputs.ref && !inputs.test
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
