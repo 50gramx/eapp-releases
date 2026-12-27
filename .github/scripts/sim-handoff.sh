@@ -42,7 +42,9 @@ SEEN=0; rc=0
 ask() { # $1 = seconds after launch, $2 = seconds to wait, $3 = signed in (1) or not (0), $4 = name, the rest = words
   local after=$1 wait=$2 person=$3 name=$4; shift 4
   xcrun simctl terminate "$UDID" "$BID" >/dev/null 2>&1; sleep 3
-  SIMCTL_CHILD_HANDOFF_URL="$(link)" SIMCTL_CHILD_HANDOFF_AFTER="$after" SIMCTL_CHILD_HANDOFF_SIGNED_IN="$person" xcrun simctl launch "$UDID" "$BID" >/dev/null
+  # The simulator shares this Mac's files; iOS gives Dart no environment variables.
+  if [ "$person" = 1 ]; then touch /tmp/handoff_signed_in; else rm -f /tmp/handoff_signed_in; fi
+  SIMCTL_CHILD_HANDOFF_URL="$(link)" SIMCTL_CHILD_HANDOFF_AFTER="$after" xcrun simctl launch "$UDID" "$BID" >/dev/null
   if [ "$after" != 0 ]; then sleep "$((after - 5))"; xcrun simctl io "$UDID" screenshot "$OUT/$name-before.png" >/dev/null 2>&1; fi
   sleep "$wait"; stage "$name"; shot "$name" "$@" || rc=1
 }
