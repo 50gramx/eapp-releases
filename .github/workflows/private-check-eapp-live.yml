@@ -98,6 +98,7 @@ jobs:
         working-directory: eapp-live
         run: bash "$GITHUB_WORKSPACE/.github/scripts/quiet-run.sh" "analyze" flutter analyze
       - name: Test
+        if: ${{ !cancelled() }} # an analyze finding does not hide what the tests say
         working-directory: eapp-live
         env:
           ONLY: ${{ inputs.test }}
