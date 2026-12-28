@@ -10,6 +10,10 @@ on:
   schedule:
     - cron: '19,49 * * * *'
   workflow_dispatch:
+    inputs:
+      ref:
+        description: Commit to test before it goes to main (empty = main; nothing is recorded for another commit)
+        default: ''
 
 permissions:
   contents: write
@@ -30,7 +34,10 @@ jobs:
         id: latest
         env:
           GH_TOKEN: ${{ secrets.CI_READ_TOKEN }}
-        run: echo "sha=$(gh api repos/50gramx/eapp-flow-bob/commits/main --jq .sha)" >> "$GITHUB_OUTPUT"
+          REF: ${{ inputs.ref || 'main' }}
+        run: |
+          [[ "$REF" =~ ^(main|[0-9a-f]{7,40})$ ]] || { echo "ref must be main or a commit"; exit 1; }
+          echo "sha=$(gh api "repos/50gramx/eapp-flow-bob/commits/$REF" --jq .sha)" >> "$GITHUB_OUTPUT"
       - name: Decide whether this SHA is new
         id: compare
         run: |
@@ -73,7 +80,7 @@ jobs:
 
   record:
     needs: [check, test]
-    if: always() && needs.check.outputs.should_run == 'true'
+    if: always() && needs.check.outputs.should_run == 'true' && !inputs.ref
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
