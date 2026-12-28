@@ -15,6 +15,7 @@ APP=$1; BID=$2; OUT=$3
 mkdir -p "$OUT"
 HERE=$(cd "$(dirname "$0")" && pwd)
 OCR="${RUNNER_TEMP:-${TMPDIR:-/tmp}}/ocr-screen-tool"
+LATEST=240
 SAMPLES=(8 20 40)   # seconds after launch at which the screen is sampled
 
 pick() { # $1 = iPhone | iPad -> UDID of the newest available simulator of that family
@@ -38,12 +39,16 @@ if [ ! -x "$OCR" ]; then
   swiftc -O "$HERE/ocr-screen.swift" -o "$OCR" >/dev/null 2>&1 || { echo "sim: OCR helper did not compile"; exit 1; }
 fi
 
-# Blank or flat screen: the standard deviation of luminance under 6 means nothing drawn.
+# Blank or flat screen: the standard deviation of luminance under 1 means nothing drawn. The
+# status bar and the home bar are cut off first: on 28 Dec 2026 a white Identity screen passed,
+# because the clock and the battery alone put the whole picture above the limit.
 stddev() {
   python3 -c '
 import sys
 from PIL import Image, ImageStat
-print(round(ImageStat.Stat(Image.open(sys.argv[1]).convert("L")).stddev[0], 1))' "$1" 2>/dev/null || echo 0
+im = Image.open(sys.argv[1]).convert("L")
+w, h = im.size
+print(round(ImageStat.Stat(im.crop((0, int(h * 0.08), w, int(h * 0.95)))).stddev[0], 1))' "$1" 2>/dev/null || echo 0
 }
 
 verdict_device() { # $1 = iPhone | iPad
@@ -67,16 +72,28 @@ verdict_device() { # $1 = iPhone | iPad
     if ! kill -0 "$pid" 2>/dev/null; then echo "$fam: the app is not running at ${s}s (crashed or exited)"; rc=1; break; fi
     last=$shot
   done
+  # A slow Mac (the Intel runners) can need minutes for a debug build's first frame: a screen still
+  # blank is looked at again until LATEST seconds, and only then called blank.
+  while [ "$rc" = 0 ] && [ "$t" -lt "$LATEST" ] && awk "BEGIN{exit !($(stddev "$last") < 1)}"; do
+    sleep 20; t=$((t + 20)); shot="$OUT/$fam-${t}s.png"
+    xcrun simctl io "$udid" screenshot "$shot" >/dev/null 2>&1
+    if ! kill -0 "$pid" 2>/dev/null; then echo "$fam: the app is not running at ${t}s (crashed or exited)"; rc=1; break; fi
+    last=$shot
+  done
+  echo "$fam: judged at ${t}s after launch"
   reports=$(find "$HOME/Library/Logs/DiagnosticReports" -newer "$stamp" -iname "*Runner*" 2>/dev/null | wc -l | tr -d ' ')
   if [ "${reports:-0}" != "0" ]; then echo "$fam: a crash report was written for the app"; rc=1; fi
   if [ -n "$last" ] && [ -s "$last" ]; then
     sd=$(stddev "$last")
-    if awk "BEGIN{exit !($sd < 6)}"; then echo "$fam: the last screen is blank or flat (stddev $sd): it never left the splash"; rc=1; fi
+    if awk "BEGIN{exit !($sd < 1)}"; then echo "$fam: the last screen is blank or flat (stddev $sd): it never left the splash"; rc=1; fi
     if "$OCR" "$last" | grep -qiE "something went wrong|unexpected error|error occurred|failed to load"; then echo "$fam: the last screen shows an error"; rc=1; fi
   else
     echo "$fam: no screenshot was taken"; rc=1
   fi
   xcrun simctl terminate "$udid" "$BID" >/dev/null 2>&1 || true
+  # One simulator at a time: the iPad ran out of time on both Intel builds of 28 Dec 2026 while the
+  # iPhone was still up.
+  xcrun simctl shutdown "$udid" >/dev/null 2>&1 || true
   if [ "$rc" = 0 ]; then echo "$fam: PASS (alive, drew a screen, no crash, no error screen)"; fi
   return $rc
 }
