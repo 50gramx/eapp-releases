@@ -333,6 +333,11 @@ def main():
     # library and the macOS workflow too). A brand already queued or running is not
     # queued again (its build would wait behind the first in the same group).
     library_waiting, inflight, ios_running, mac_running = gate(jobs)
+    if forced and only:
+        # Asked for by name: it packs the published library and does not wait for the next one
+        # (28 Dec 2026: a sign-in fix waited behind a library it did not need, for a Mac GitHub
+        # had none of). A brand under the minimum library is still deferred below.
+        library_waiting = False
     limit = NAMED_SLOTS if forced and only else APP_SLOTS
     slots = app_slots(library_waiting, ios_running, mac_running, limit)
     lib_commit = os.environ.get("LIB_COMMIT", "")
