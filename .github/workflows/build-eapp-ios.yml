@@ -394,10 +394,20 @@ jobs:
           else
             stem=libepnd-ios-arm64-identity-less; mode=identity-less
           fi
-          for f in "$stem.sha256" "$stem.a" "$stem.version"; do
-            curl -fsSL --retry 4 -o "$f" "$base/$f"
+          # epnd-latest is replaced file by file, so for a minute or two a file is missing
+          # (404) or belongs to the other build (28 Dec 2026, Identity 1542). Take the set
+          # again until it is whole and its checksum agrees.
+          fetch_set() {
+            for f in "$stem.sha256" "$stem.a" "$stem.version"; do
+              curl -fsSL --retry 4 -o "$f" "$base/$f" || return 1
+            done
+            shasum -a 256 -c "$stem.sha256"
+          }
+          for try in $(seq 1 20); do
+            if fetch_set; then break; fi
+            if [ "$try" = 20 ]; then echo "::error::the in-app gram was not whole on epnd-latest for ten minutes"; exit 1; fi
+            echo "the release is being replaced; trying again in 30 s ($try)"; sleep 30
           done
-          shasum -a 256 -c "$stem.sha256"
           mv "$stem.a" libepnd.a
           mv "$stem.version" EPND_VERSION
           rm "$stem.sha256"
