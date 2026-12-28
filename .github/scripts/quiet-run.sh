@@ -18,7 +18,8 @@ else
   # Failing tests: names and their file:line only (flutter prints '[E]' on failed test lines).
   grep -E '\[E\]' "$log" | sed -E 's/^[0-9:]+ //' | sed -E 's/^\+[0-9]+( -[0-9]+)?: //' | sort -u | head -60 | sed "s/^/$label: failing test: /"
   # On GitHub, flutter's reporter prints a cross before a failed test instead of '[E]'.
-  grep -E '^❌ ' "$log" | sed -E 's/ \((failed|skipped)[^)]*\)$//' | sort -u | head -60 | sed "s/^/$label: failing test: /"
+  # Only its own lines, '❌ <path>_test.dart: <name> (failed)': the app's log lines start with a cross too.
+  grep -E '^❌ [^[ ]*_test\.dart: .*\(failed\)$' "$log" | sed -E 's/ \((failed|skipped)[^)]*\)$//' | sort -u | head -60 | sed "s/^/$label: failing test: /"
   grep -oE '[A-Za-z0-9_./-]+_test\.dart [0-9]+:[0-9]+' "$log" | sort -u | head -60 | sed "s/^/$label: test file:line: /"
   echo "$label: file:line references (source text withheld):"
   grep -oE '[A-Za-z0-9_./-]+\.(dart|go|mjs|js|rb|ts|swift|kt)(:| )[0-9]+' "$log" | sort -u | head -100
