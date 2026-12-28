@@ -337,6 +337,8 @@ def main():
         # Asked for by name: it packs the published library and does not wait for the next one
         # (28 Dec 2026: a sign-in fix waited behind a library it did not need, for a Mac GitHub
         # had none of). A brand under the minimum library is still deferred below.
+        # Nor does that library count as a Mac in use here: it would leave one place for two brands.
+        mac_running -= 1 if library_waiting else 0
         library_waiting = False
     limit = NAMED_SLOTS if forced and only else APP_SLOTS
     slots = app_slots(library_waiting, ios_running, mac_running, limit)
