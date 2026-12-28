@@ -787,8 +787,9 @@ jobs:
 
       - name: Simulator validation (iPhone and iPad)
         if: matrix.brand == 'portfolio' || matrix.brand == 'identity'
-        # Measured 23.1-23.8 min (runs 50541644609, 50526438298, 50549137720).
-        timeout-minutes: 35
+        # Measured 23.1-23.8 min on arm64 (runs 50541644609, 50526438298, 50549137720). The Intel
+        # Macs compile more slowly: both runs there were cut at 35 min (28 Dec 2026).
+        timeout-minutes: ${{ inputs.mac == 'macos-26-intel' && 75 || 35 }}
         env:
           BUNDLE_ID: ${{ steps.brand.outputs.ios_bundle_id }}
         run: |
