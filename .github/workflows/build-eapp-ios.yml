@@ -280,8 +280,19 @@ jobs:
           "$PY" -m pip install --quiet pillow || "$PY" -m pip install --quiet --break-system-packages pillow
           "$PY" tool/ci/apply_brand_icon.py "$APP_ICON"
 
+      - name: Checkout the app name check
+        uses: actions/checkout@v4
+        with:
+          repository: 50gramx/eapp-releases
+          path: .name-check
+          sparse-checkout: |
+            .github/ios_names.py
+            .github/ios_refused_names.json
+          sparse-checkout-cone-mode: false
+
       - name: Brand the iOS project
         env:
+          PRODUCT: ${{ steps.brand.outputs.brand_product_name }}
           BUNDLE_ID: ${{ steps.brand.outputs.ios_bundle_id }}
           TEAM_ID: ${{ steps.brand.outputs.ios_team_id }}
           DISPLAY: ${{ steps.brand.outputs.ios_display_name || steps.brand.outputs.brand_display_name }}
@@ -304,6 +315,12 @@ jobs:
           grep -c "PRODUCT_BUNDLE_IDENTIFIER = $BUNDLE_ID;" "$PBX"
           P=ios/Runner/Info.plist
           /usr/libexec/PlistBuddy -c "Set :CFBundleDisplayName $DISPLAY" "$P"
+          # Every brand shipped the project's own CFBundleName, "eapp_live" (29 Dec 2026).
+          # Not shown on the Home Screen: the display name above is.
+          NAME=$(python3 .name-check/.github/ios_names.py bundle-name "$PRODUCT")
+          /usr/libexec/PlistBuddy -c "Set :CFBundleName $NAME" "$P"
+          # Before the compile: a name Apple has refused stops the build here.
+          python3 .name-check/.github/ios_names.py check "$P"
           # Only standard HTTPS/TLS: no export-compliance question per build.
           /usr/libexec/PlistBuddy -c "Delete :ITSAppUsesNonExemptEncryption" "$P" 2>/dev/null || true
           /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" "$P"
@@ -562,6 +579,9 @@ jobs:
           TEAM_ID: ${{ steps.brand.outputs.ios_team_id }}
         run: |
           set -euo pipefail
+          # The app as archived, its translated names included: Apple refuses a taken name
+          # (ITMS-90129) by email, after the upload has already reported success.
+          python3 .name-check/.github/ios_names.py check "$RUNNER_TEMP/Runner.xcarchive/Products/Applications/Runner.app"
           KEY="$RUNNER_TEMP/AuthKey_$ASC_KEY_ID.p8"
           printf '%s\n' "$ASC_KEY_P8" > "$KEY"
           AUTH=(-allowProvisioningUpdates -authenticationKeyPath "$KEY" -authenticationKeyID "$ASC_KEY_ID" -authenticationKeyIssuerID "$ASC_ISSUER_ID")

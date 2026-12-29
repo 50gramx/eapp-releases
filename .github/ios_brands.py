@@ -57,6 +57,7 @@ import sys
 import yaml
 
 import apple_budget
+import ios_names
 
 PLATFORM = "ios"
 
@@ -92,6 +93,12 @@ def ios_brands():
             if isinstance(ios, dict) and (ios.get("bundle-id") or ios.get("team-id")):
                 out.add(b["id"])
     return sorted(out)
+
+
+def refused_names():
+    """{brand: why} for brands whose app carries a name Apple has refused (ITMS-90129)."""
+    why = {b["id"]: ios_names.refusal(*ios_names.names(b)) for b in ios_names.ios_blocks("contracts")}
+    return {b: w for b, w in why.items() if w}
 
 
 PRIORITY_FILE = os.path.join(os.path.dirname(os.path.abspath(__file__)), "ios_priority.json")
@@ -280,6 +287,12 @@ def main():
     if only and only not in brands:
         sys.exit(f"brand {only} declares no ios block in its contract")
 
+    # A name Apple has refused is refused again: no Mac and no upload until the contract
+    # changes it. A run asked for that brand alone fails and says why.
+    refused = refused_names()
+    if only in refused:
+        sys.exit("%s: %s" % (only, refused[only]))
+
     now = apple_budget.utcnow()
     evs = apple_budget.events(PLATFORM)
     until = apple_budget.hold_until(evs)
@@ -350,6 +363,9 @@ def main():
     todo, uploads, deferred, skipped_failing = [], {}, [], []
     for b in candidates:
         fp = prints[b]["fingerprint"]
+        if b in refused:
+            deferred.append((b, refused[b]))
+            continue
         if library_waiting:
             deferred.append((b, "gram library build waiting for a Mac (library goes first)"))
             continue
