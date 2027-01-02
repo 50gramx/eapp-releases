@@ -191,7 +191,7 @@ jobs:
           node-version: '22'
 
       - name: Install Firebase CLI
-        run: npm install -g firebase-tools
+        run: npm install -g firebase-tools@15.39.0 # 16 needs Java 25 and failed every deploy from 26 Dec 2026
 
       - name: Install dependencies
         working-directory: bharatsphere
@@ -223,7 +223,7 @@ jobs:
       - name: Test Firestore rules (emulator)
         working-directory: bharatsphere
         run: |
-          npm install --no-save --no-package-lock --no-audit --no-fund @firebase/rules-unit-testing firebase
+          npm install --no-save --no-package-lock --no-audit --no-fund @firebase/rules-unit-testing@5.0.2 firebase@12.19.0
           firebase emulators:exec --only firestore --project demo-gramx-rules "node --test 'test/rules/*.test.js'"
 
       - name: Validate Firestore indexes
@@ -327,7 +327,7 @@ jobs:
           npm run build
 
       - name: Install Firebase CLI
-        run: npm install -g firebase-tools
+        run: npm install -g firebase-tools@15.39.0 # 16 needs Java 25 and failed every deploy from 26 Dec 2026
 
       - name: Install dependencies
         working-directory: bharatsphere
@@ -355,7 +355,7 @@ jobs:
       - name: Test Firestore rules (emulator)
         working-directory: bharatsphere
         run: |
-          npm install --no-save --no-package-lock --no-audit --no-fund @firebase/rules-unit-testing firebase
+          npm install --no-save --no-package-lock --no-audit --no-fund @firebase/rules-unit-testing@5.0.2 firebase@12.19.0
           firebase emulators:exec --only firestore --project demo-gramx-rules "node --test 'test/rules/*.test.js'"
 
       - name: Validate Firestore indexes
